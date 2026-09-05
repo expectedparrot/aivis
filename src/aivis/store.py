@@ -146,6 +146,20 @@ class Store:
             return []
         return [self.load_run(path.parent.name) for path in sorted(self.runs.glob("*/run.json"))]
 
+    def resolve_run(self, selector: str = "last") -> str:
+        runs = self.list_runs()
+        if selector in {"last", "last-complete"}:
+            candidates = [r for r in runs if selector == "last" or r.status == "complete"]
+            if candidates:
+                return candidates[-1].run_id
+            available = ", ".join(f"{r.run_id} ({r.status})" for r in runs) or "none"
+            raise StoreError(
+                f"No run matches {selector!r}; available runs: {available}. "
+                "Use --run last or an explicit run ID; collect a run if none exist."
+            )
+        self.load_run(selector)
+        return selector
+
     def load_run(self, run_id: str) -> RunManifest:
         return _load(self.runs / run_id / "run.json", RunManifest)
 

@@ -13,6 +13,7 @@ from .metrics import (
     share_of_voice,
 )
 from .store import Store
+from .report_context import build_report_context
 
 
 def _display(metric) -> str:
@@ -24,6 +25,8 @@ def snapshot_data(
     store: Store, run_id: str, config: Config, engines: list[str] | None = None
 ) -> dict:
     run = store.load_run(run_id)
+    config = Config.model_validate(run.config_snapshot)
+    context = build_report_context(store, run_id, config)
     samples = list(store.iter_samples(run_id, engines))
     observations = store.load_observations(run_id, engines=engines)
     brands = []
@@ -43,6 +46,8 @@ def snapshot_data(
         )
     return {
         "run": run.model_dump(mode="json"),
+        "coverage": context["coverage"],
+        "reportability": context["reportability"],
         "judge_version": store.latest_judge_version(run_id),
         "brands": brands,
         "sentiment": {
@@ -59,6 +64,12 @@ def render_snapshot(
     data = snapshot_data(store, run_id, config, engines)
     run = data["run"]
     console.print(f"Run {run_id}  {run['status']}  {run['counts']}")
+    console.print(
+        f"Reportability: {data['reportability']['status']}; "
+        f"coverage: {data['reportability']['coverage_pct']}% of planned samples"
+    )
+    for reason in data["reportability"]["reasons"]:
+        console.print(reason)
     table = Table(title="Share of voice")
     table.add_column("Brand")
     table.add_column("SOV %", justify="right")

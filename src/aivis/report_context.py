@@ -63,6 +63,7 @@ def build_report_context(
     store: Store, run_id: str, config: Config, excerpt_chars: int = 1200
 ) -> dict:
     run = store.load_run(run_id)
+    config = Config.model_validate(run.config_snapshot)
     samples = list(store.iter_samples(run_id))
     observations = store.load_observations(run_id)
     prompts = {item.prompt_id: item for item in store.load_prompts(include_retired=True)}
@@ -97,7 +98,11 @@ def build_report_context(
                 "engine": engine,
                 "planned": run.plan.prompts * run.plan.samples_per_prompt,
                 "counts": dict(sorted(counts.items())),
-                "coverage_pct": round(100 * counts["ok"] / len(rows), 1) if rows else None,
+                "coverage_pct": round(
+                    100 * counts["ok"] / (run.plan.prompts * run.plan.samples_per_prompt), 1
+                )
+                if run.plan.prompts
+                else None,
             }
         )
 
@@ -110,10 +115,15 @@ def build_report_context(
     }
     clusters = sorted({prompt.cluster for prompt in prompts.values()})
     slices["by_cluster"] = {}
+    slices["by_engine_cluster"] = {engine: {} for engine in run.plan.engines}
     for cluster in clusters:
         ids = {prompt.prompt_id for prompt in prompts.values() if prompt.cluster == cluster}
         cluster_samples = [item for item in samples if item.prompt_id in ids]
         slices["by_cluster"][cluster] = _brand_metrics(cluster_samples, observations, config)
+        for engine in run.plan.engines:
+            slices["by_engine_cluster"][engine][cluster] = _brand_metrics(
+                [item for item in cluster_samples if item.engine == engine], observations, config
+            )
 
     prompt_rows = []
     grouped: dict[tuple[str, str], list[Sample]] = defaultdict(list)
@@ -200,6 +210,7 @@ def build_report_context(
             "small_sample_threshold": 20,
             "judge_version": store.latest_judge_version(run_id),
             "judge_model": config.judge.model,
+            "observed_judge_models": sorted({item.judge_model for item in observations}),
             "api_product_caveat": "API models are proxy trend lines, not replicas of consumer products with browsing, memory, and personalization.",
         },
         "coverage": {
@@ -232,7 +243,14 @@ def write_report_context(
     config: Config,
     output: Path,
     excerpt_chars: int = 1200,
+    evidence_limit: int | None = None,
 ) -> dict:
     payload = build_report_context(store, run_id, config, excerpt_chars)
+    if evidence_limit is not None:
+        payload["evidence_ids"] = [row["evidence_id"] for row in payload["evidence"]]
+        payload["evidence"] = payload["evidence"][:evidence_limit]
+        payload["evidence_retrieval"] = (
+            f"aivis report --run {run_id} --view evidence --evidence-id ID"
+        )
     write_json(output, payload)
     return payload

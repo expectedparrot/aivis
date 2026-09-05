@@ -119,10 +119,11 @@ def default_config(brand: str, competitors: list[str]) -> Config:
     return Config(brand=Brand(name=brand), competitors=[Brand(name=x) for x in competitors])
 
 
-def configure_collection(
-    config: Config, *, engines: list[str], samples_per_prompt: int
-) -> Config:
-    requested = {item.strip() for item in engines if item.strip()}
+def configure_collection(config: Config, *, engines: list[str], samples_per_prompt: int) -> Config:
+    from .discovery import normalize_engine
+
+    available = {item.id for item in config.engines.api}
+    requested = {normalize_engine(item, available) for item in engines if item.strip()}
     if not requested:
         raise ValueError("At least one API engine is required")
     available = {item.id for item in config.engines.api}

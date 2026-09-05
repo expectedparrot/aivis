@@ -63,3 +63,52 @@ The flat-file design targets roughly 1,800 samples per weekly run for two years.
 In CI, run `aivis doctor`, then `aivis run`; commit and push `.aivis/data/` only after a successful run. Exit `1` denotes an operational failure. Threshold exit `2`, trend/diff, HTML, raw pruning, and Playwright collection are later milestones from `SPEC.md`.
 
 See [SPEC.md](SPEC.md) for the complete schemas, metric definitions, and milestones.
+
+### Discovery and run selection
+
+`aivis capabilities` lists engine IDs, provider-prefixed aliases, the built-in
+clusters (`branded`, `category`, `comparison`, `use_case`), and the
+`custom:<name>` extension. With a project, it lists that project's configured
+engines. Discovery is offline: availability is `not_checked`; use `aivis doctor`
+for authentication preflight. `configure` and `run --engines` accept aliases such
+as `google/gemini-2.5-flash` and normalize them to configured IDs.
+
+Run selectors are shared by report, report-context, extract, and export:
+`last` selects the newest run regardless of status, `last-complete` selects the
+newest complete run, and an explicit ID selects exactly that run. Partial-run
+reports include coverage, failure counts, and reportability qualifications.
+
+### Bounded report inspection
+
+Use `report --view` to retrieve canonical reporting slices without opening store
+files or recalculating metrics:
+
+```bash
+aivis report --run last --view coverage
+aivis report --run last --view metrics --format csv
+aivis report --run last --view metrics --brand Acme --engine gpt-4o --cluster category
+aivis report --run last --view prompts --limit 20
+aivis report --run last --view evidence --prompt-id PROMPT_ID --limit 5
+aivis report --run last --view evidence --evidence-id sample:SAMPLE_ID
+aivis report --run last --view methodology
+```
+
+Additional views are `run`, `engines`, and `clusters`. JSON views return
+`schema_version`, `run_id`, `reportability`, `rows`, `total`, `offset`, `limit`,
+and `next_offset`. Ordering is deterministic. Follow `next_offset` using
+`--offset` to obtain subsequent pages, including complete metric tables with
+more than 100 brands. CSV metrics include values, denominators (`n`), small-sample
+flags, run ID, and reportability. Engine and cluster filters together select
+that intersection; unmatched filters return empty rows.
+
+The default page limit is 100 (maximum 1000). `--excerpt-chars` bounds response
+excerpts (default 1200, maximum 10000). `--max-bytes` sets a conservative output
+budget (default 100000, maximum 1000000); oversized views return a structured
+error suggesting smaller pages or narrower filters. Unsupported filters are
+rejected. Coverage and methodology return one structured row each.
+
+`report-context --out context.json --evidence-limit 0` omits full evidence records
+while preserving all evidence IDs and a follow-up CLI retrieval command. Any
+nonnegative evidence limit is supported; omitting it preserves the full context.
+Reports use the run's saved configuration and include observed judge models so
+later configuration changes do not relabel historical metrics.

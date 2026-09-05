@@ -25,11 +25,13 @@ from .config import (
 from .environment import load_local_env
 from .export import export_csv, export_json
 from .extract import extract_run
+from .discovery import discovery, normalize_engine, validate_cluster
+from .inspection import VIEWS, check_output_size, inspect_context, metrics_csv
 from .models import RunPlan
 from .prompts import add_prompt, import_csv, retire_prompt
 from .report import render_snapshot, snapshot_data
-from .report_context import write_report_context
-from .store import Store
+from .report_context import build_report_context, write_report_context
+from .store import Store, StoreError
 from .util import find_project
 
 app = typer.Typer(no_args_is_help=True, help="Measure brand visibility in AI-generated answers.")
@@ -70,18 +72,40 @@ def emit(
     )
 
 
-def fail(command: str, code: str, message: str) -> None:
+def fail(command: str, code: str, message: str, *, data=None, next_steps=None) -> None:
     stdout.print_json(
         data={
             "status": "error",
             "command": command,
-            "data": {},
+            "data": data or {},
             "warnings": [],
             "errors": [{"code": code, "message": message}],
-            "next_steps": [],
+            "next_steps": next_steps or [],
         }
     )
     raise typer.Exit(1)
+
+
+def resolve_run(store: Store, selector: str, command: str) -> str:
+    try:
+        return store.resolve_run(selector)
+    except StoreError as exc:
+        fail(
+            command,
+            "run_selection_failed",
+            str(exc),
+            next_steps=["aivis report --run last", "aivis run --dry-run"],
+        )
+
+
+def input_error(command: str, exc: ValueError, engines=None) -> None:
+    fail(
+        command,
+        "invalid_input",
+        str(exc),
+        data=discovery(engines),
+        next_steps=["aivis capabilities"],
+    )
 
 
 def project_path() -> Path:
@@ -154,8 +178,11 @@ def init(
 @prompts_app.command("add")
 def prompts_add(text: str, cluster: str = typer.Option(..., "--cluster")) -> None:
     store = Store(project_path())
-    with store.locked():
-        item, created = add_prompt(store, text, cluster)
+    try:
+        with store.locked():
+            item, created = add_prompt(store, text, cluster)
+    except ValueError as exc:
+        input_error("aivis prompts add", exc)
     emit("aivis prompts add", {"prompt": item.model_dump(mode="json"), "created": created})
 
 
@@ -165,6 +192,10 @@ def prompts_list(
 ) -> None:
     items = Store(project_path()).load_prompts(include_retired=all_)
     if cluster:
+        try:
+            validate_cluster(cluster)
+        except ValueError as exc:
+            input_error("aivis prompts list", exc)
         items = [x for x in items if x.cluster == cluster]
     emit("aivis prompts list", {"prompts": [x.model_dump(mode="json") for x in items]})
 
@@ -180,8 +211,11 @@ def prompts_rm(prompt: str) -> None:
 @prompts_app.command("import")
 def prompts_import(path: Path) -> None:
     store = Store(project_path())
-    with store.locked():
-        added, duplicates = import_csv(store, path)
+    try:
+        with store.locked():
+            added, duplicates = import_csv(store, path)
+    except ValueError as exc:
+        input_error("aivis prompts import", exc)
     emit("aivis prompts import", {"added": added, "duplicates": duplicates})
 
 
@@ -246,7 +280,13 @@ def configure(
             samples_per_prompt=samples_per_prompt,
         )
     except ValueError as exc:
-        fail("aivis configure", "invalid_collection_config", str(exc))
+        fail(
+            "aivis configure",
+            "invalid_collection_config",
+            str(exc),
+            data=discovery(load_config(project).engines.api),
+            next_steps=["aivis capabilities"],
+        )
     with Store(project).locked():
         save_config(project, config)
     emit(
@@ -274,13 +314,22 @@ def run_cmd(
     store = Store(project)
     prompts = store.load_prompts()
     if cluster:
-        allowed = set(cluster.split(","))
+        try:
+            allowed = {validate_cluster(item.strip()) for item in cluster.split(",")}
+        except ValueError as exc:
+            input_error("aivis run", exc)
         prompts = [x for x in prompts if x.cluster in allowed]
     if sample is not None:
         prompts = random.sample(prompts, min(sample, len(prompts)))
     enabled = [x for x in config.engines.api if x.enabled]
     if engines:
-        requested = set(engines.split(","))
+        try:
+            requested = {
+                normalize_engine(item, {x.id for x in config.engines.api})
+                for item in engines.split(",")
+            }
+        except ValueError as exc:
+            input_error("aivis run", exc, config.engines.api)
         enabled = [x for x in enabled if x.id in requested]
     plan = RunPlan(
         prompts=len(prompts),
@@ -336,9 +385,7 @@ def extract(
     config = load_config(project)
     version = judge_version or config.judge.version
     runs = store.list_runs()
-    selected = (
-        runs if run == "all" else [runs[-1] if run == "last" and runs else store.load_run(run)]
-    )
+    selected = runs if run == "all" else [store.load_run(resolve_run(store, run, "aivis extract"))]
     missing = {
         item.run_id: len(store.missing_observations(item.run_id, version)) for item in selected
     }
@@ -362,16 +409,71 @@ def extract(
 def report(
     run: str | None = typer.Option(None, "--run"),
     engines: str | None = typer.Option(None, "--engines"),
+    view: str | None = typer.Option(None, "--view", help="Reporting slice; see capabilities."),
+    brand: str | None = typer.Option(None, "--brand"),
+    engine: str | None = typer.Option(None, "--engine"),
+    cluster: str | None = typer.Option(None, "--cluster"),
+    prompt_id: str | None = typer.Option(None, "--prompt-id"),
+    evidence_id: str | None = typer.Option(None, "--evidence-id"),
+    limit: int = typer.Option(100, "--limit", min=1, max=1000),
+    offset: int = typer.Option(0, "--offset", min=0),
+    excerpt_chars: int = typer.Option(1200, "--excerpt-chars", min=1, max=10000),
+    max_bytes: int = typer.Option(100000, "--max-bytes", min=2048, max=1000000),
+    format_: str = typer.Option("json", "--format", help="json or csv (metrics view)"),
 ) -> None:
     project = project_path()
     store = Store(project)
     config = load_config(project)
-    if run is None or run == "last":
-        complete = [x for x in store.list_runs() if x.status == "complete"]
-        if not complete:
-            fail("aivis report", "no_complete_run", "No complete run is available")
-        run = complete[-1].run_id
-    selected = engines.split(",") if engines else None
+    run = resolve_run(store, run or "last", "aivis report")
+    if view:
+        try:
+            if engines:
+                raise ValueError("Use --engine with --view")
+            context = build_report_context(store, run, config, excerpt_chars)
+            result = inspect_context(
+                context,
+                view,
+                brand=brand,
+                engine=engine,
+                cluster=cluster,
+                prompt_id=prompt_id,
+                evidence_id=evidence_id,
+                limit=limit,
+                offset=offset,
+            )
+            check_output_size(result, max_bytes)
+            if format_ == "csv" and view == "metrics":
+                stdout.print(
+                    metrics_csv(result), markup=False, highlight=False, end="", soft_wrap=True
+                )
+            elif format_ == "json":
+                emit("aivis report", result.model_dump(mode="json"))
+            else:
+                raise ValueError("CSV is supported for --view metrics; otherwise use json")
+        except ValueError as exc:
+            fail(
+                "aivis report",
+                "invalid_report_view",
+                str(exc),
+                next_steps=["aivis capabilities", "aivis report --help"],
+            )
+        return
+    if (
+        any(value is not None for value in (brand, engine, cluster, prompt_id, evidence_id))
+        or format_ != "json"
+    ):
+        fail("aivis report", "missing_view", "Use --view with report filters or --format csv")
+    try:
+        selected = (
+            [
+                normalize_engine(item, {e.id for e in config.engines.api})
+                for item in engines.split(",")
+            ]
+            if engines
+            else None
+        )
+    except ValueError as exc:
+        input_error("aivis report", exc, config.engines.api)
     if state.human:
         render_snapshot(store, run, config, stdout, selected)
     else:
@@ -387,7 +489,7 @@ def export_cmd(
     project = project_path()
     store = Store(project)
     runs = store.list_runs()
-    ids = [x.run_id for x in runs] if run == "all" else [runs[-1].run_id if run == "last" else run]
+    ids = [x.run_id for x in runs] if run == "all" else [resolve_run(store, run, "aivis export")]
     if format_ == "json":
         paths = export_json(store, ids, out or Path("aivis-export.json"))
     elif format_ == "csv":
@@ -450,7 +552,15 @@ def guide() -> None:
     emit(
         "aivis guide",
         {
+            **discovery(),
+            "run_selectors": {
+                "last": "Newest run regardless of status",
+                "last-complete": "Newest complete run",
+                "ID": "Exact run",
+            },
+            "report_views": VIEWS,
             "workflow": [
+                "aivis capabilities",
                 "aivis init --brand NAME --competitors A,B",
                 "aivis prompts add TEXT --cluster category",
                 "aivis prompts list",
@@ -459,7 +569,7 @@ def guide() -> None:
                 "aivis doctor",
                 "aivis run",
                 "aivis report",
-            ]
+            ],
         },
         next_steps=[
             "Configure engines and repetitions atomically before preflight.",
@@ -471,9 +581,18 @@ def guide() -> None:
 
 @app.command()
 def capabilities() -> None:
+    try:
+        project = find_project(state.project)
+    except FileNotFoundError:
+        catalog = discovery()
+    else:
+        catalog = discovery(load_config(project).engines.api)
     emit(
         "aivis capabilities",
         {
+            **catalog,
+            "report_views": VIEWS,
+            "run_selectors": ["last", "last-complete", "<run-id>"],
             "store": "flat-json-v1",
             "collection": ["edsl-api"],
             "exports": ["csv", "json"],
@@ -486,17 +605,14 @@ def capabilities() -> None:
 def report_context_cmd(
     run: str = typer.Option("last", "--run"),
     out: Path = typer.Option(..., "--out"),
-    excerpt_chars: int = typer.Option(1200, "--excerpt-chars", min=200),
+    excerpt_chars: int = typer.Option(1200, "--excerpt-chars", min=200, max=10000),
+    evidence_limit: int | None = typer.Option(None, "--evidence-limit", min=0),
 ) -> None:
     project = project_path()
     store = Store(project)
     config = load_config(project)
-    runs = store.list_runs()
-    if run == "last":
-        if not runs:
-            fail("aivis report-context", "no_runs", "No run is available")
-        run = runs[-1].run_id
-    payload = write_report_context(store, run, config, out, excerpt_chars)
+    run = resolve_run(store, run, "aivis report-context")
+    payload = write_report_context(store, run, config, out, excerpt_chars, evidence_limit)
     emit(
         "aivis report-context",
         {

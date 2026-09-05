@@ -92,3 +92,17 @@ class SampleObservations(Record):
     extracted_at: str
     brands: list[BrandObservation]
     judged_domains: list[str] = Field(default_factory=list)
+
+
+class ReportInspection(BaseModel):
+    """Versioned, paginated report view; metric cells retain canonical denominators."""
+
+    schema_version: int = 1
+    run_id: str
+    view: str
+    reportability: dict
+    rows: list[dict]
+    total: int
+    offset: int
+    limit: int
+    next_offset: int | None = None

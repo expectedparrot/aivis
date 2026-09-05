@@ -3,6 +3,7 @@ from __future__ import annotations
 import csv
 from pathlib import Path
 
+from .discovery import validate_cluster
 from .models import Prompt
 from .store import Store
 from .util import prompt_id, utc_now
@@ -12,12 +13,7 @@ def add_prompt(store: Store, text: str, cluster: str) -> tuple[Prompt, bool]:
     text = " ".join(text.split())
     if not text:
         raise ValueError("prompt text cannot be empty")
-    if not cluster or (
-        ":" not in cluster and cluster not in {"branded", "category", "comparison", "use_case"}
-    ):
-        raise ValueError(
-            "cluster must be branded, category, comparison, use_case, or custom:<name>"
-        )
+    validate_cluster(cluster)
     prompts = store.load_prompts(include_retired=True)
     pid = prompt_id(text)
     for index, existing in enumerate(prompts):
@@ -54,7 +50,14 @@ def import_csv(store: Store, path: Path) -> tuple[int, int]:
         reader = csv.DictReader(handle)
         if not reader.fieldnames or not {"text", "cluster"}.issubset(reader.fieldnames):
             raise ValueError("CSV must contain text and cluster columns")
-        for row in reader:
+        rows = list(reader)
+        for row in rows:
+            if not row.get("text") or not row.get("cluster"):
+                raise ValueError("Each CSV row requires text and cluster")
+            validate_cluster(row["cluster"])
+            if not row["text"].strip():
+                raise ValueError("prompt text cannot be empty")
+        for row in rows:
             _, created = add_prompt(store, row["text"], row["cluster"])
             added += int(created)
             duplicate += int(not created)
