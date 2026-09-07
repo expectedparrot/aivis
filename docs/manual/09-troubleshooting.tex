@@ -1,0 +1,81 @@
+\chapter{Troubleshooting and a repeatable review routine}
+\section{The command or engine is unavailable}
+If the shell cannot find \code{aivis}, check the tool environment and executable
+path. In a development checkout, the \code{PYTHONPATH=src python -m aivis.cli}
+form can confirm whether the source runs with your installed dependencies.
+
+If \code{diff} is unavailable, inspect \code{capabilities} and the installed
+revision. This manual describes a checkout with the comparison implementation;
+an older installation can have the same package version string and fewer commands.
+If an engine ID is rejected, use the project's discovery output instead of a
+third-party model catalog. An externally valid model name need not be a configured
+engine in your project.
+
+\section{A plan is empty or costs more work than expected}
+Check \code{prompts list}, the selected clusters, and which engines are enabled.
+\code{run --engines} only narrows enabled engines. \code{configure} enables the
+selected configured engines. Remember that repetitions multiply every selected
+prompt/engine combination and that judge work is additional to collection.
+
+The dry run does not reserve or freeze a random subset chosen by \code{--sample}.
+Use a fixed library or cluster selection when exact reproducibility of the plan
+matters. No built-in dollar budget cap is enforced by the current CLI.
+
+\section{Authentication preflight fails}
+Check the configured inference mode and supply its credential through the intended
+environment. Run from the study directory if relying on a local \code{.env} file.
+Do not troubleshoot by printing a credential. Credential presence does not guarantee
+provider access; operational failures can still occur after preflight.
+
+\section{A run exists but the report is partial or empty}
+Use an explicit run ID, then inspect coverage and methodology. \code{last} may
+select a partial collection. \code{last-complete} may select a complete collection
+whose extraction was skipped or failed. Retry missing judgment with an estimate
+and an approved extraction command. A new collection is needed for missing or
+failed answers; do not overwrite finalized samples.
+
+A null rate is not zero visibility. It can indicate a zero denominator or
+incomplete judgment. Missing observations after a version change should be
+resolved at that version rather than patched with selected labels from older versions.
+
+\section{A diff has no deltas}
+Read its blockers and qualifications. There may be no shared successful slots,
+changed prompt classifications, changed brand or judge methods, or missing historical
+metadata. Use explicit runs and versions to compare like with like. A new method
+can be applied to both runs under approval, but matching version numbers alone is
+not evidence of an identical method.
+
+An empty gaps view does not prove there are no competitive weaknesses. The selected
+groups may not meet the minimum gap count, may contain unjudged answers, or may have
+only neutral focal-brand mentions that do not meet the gap definition. Inspect
+\code{current_gap_groups_withheld} and the underlying prompt evidence.
+
+\section{An inspection response is too large}
+Select a bounded view before increasing the byte limit. Reduce \code{--limit},
+use \code{--prompt-id} or an exact evidence ID, and shorten excerpts. For a handoff,
+\code{report-context --evidence-limit 0} preserves retrieval references without
+embedding every evidence record. Do not compute alternative metrics from excerpts
+merely because the full context is inconvenient to parse.
+
+\section{The store reports a problem}
+Stop editing files directly. Read the path named by the error and run
+\code{doctor}. For an orphaned temporary file or a recorded-count mismatch,
+\code{doctor --fix} may help. Preserve a copy before manual investigation of
+damaged data. Integrity checking is not a mechanism for inventing missing samples
+or rewriting historical answers.
+
+\section{A recurring review sequence}
+For each approved collection, use the following order:
+\begin{enumerate}
+\item Review the prompt library, selected engines, method, and dry-run work count.
+\item Run preflight; execute only the approved collection and judgment scope.
+\item Record the run ID and inspect collection and extraction coverage.
+\item Review canonical metrics, with their denominators and reportability limits.
+\item Compare explicit runs; read comparability before interpreting deltas.
+\item Select a few prompt changes or gaps, retrieve supporting answers, and write
+      down the follow-up investigation.
+\item Preserve configuration and data locally; review privacy before sharing.
+\end{enumerate}
+This routine keeps the instrument, numerical claims, and evidence connected. It
+also makes the next collection easier to interpret: the team knows which conditions
+were held fixed and which were changed intentionally.

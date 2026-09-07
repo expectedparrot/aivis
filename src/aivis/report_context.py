@@ -80,6 +80,9 @@ def build_report_context(
     coverage = 100 * len(successful) / planned if planned else None
 
     reasons = []
+    truncated = sum(s.output_truncated for s in successful)
+    if truncated:
+        reasons.append(f"{truncated} successful answers reached the output token limit.")
     if run.prompt_snapshot is None:
         reasons.append(
             "Legacy run has no prompt snapshot; prompt metadata uses the current library."
@@ -110,6 +113,8 @@ def build_report_context(
                 "engine": engine,
                 "planned": run.plan.prompts * run.plan.samples_per_prompt,
                 "counts": dict(sorted(counts.items())),
+                "output_truncated": sum(s.output_truncated for s in rows),
+                "finish_reason_unknown": sum(not s.finish_reasons for s in rows if s.status == "ok"),
                 "coverage_pct": round(
                     100 * counts["ok"] / (run.plan.prompts * run.plan.samples_per_prompt), 1
                 )
@@ -239,6 +244,7 @@ def build_report_context(
         "coverage": {
             "planned_samples": planned,
             "successful_samples": len(successful),
+            "output_truncated": truncated,
             "observation_files": len(observations),
             "missing_observations": sum(s.sample_id not in obs_by_sample for s in successful),
             "extraction_failures": len(extraction.failures) if extraction else 0,

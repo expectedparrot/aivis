@@ -1,0 +1,110 @@
+\chapter{Read a report without losing the denominator}
+\section{Start with coverage}
+\begin{lstlisting}
+aivis report --run RUN_ID --view coverage
+aivis --human report --run RUN_ID
+aivis report --run RUN_ID --view methodology
+\end{lstlisting}
+Coverage compares successful answers with the collection plan and reports failures
+by engine. It also counts observations, missing observations, and recorded extraction
+failures. The reportability classification is \code{reportable}, \code{directional},
+or \code{invalid}. Read its reasons, not just the label.
+
+A partial collection can still support a qualified description of successful
+answers. If one model failed entirely, an aggregate over the surviving models does
+not represent the full plan. If judgment is incomplete, affected metric values are
+withheld rather than treating unknown outcomes as absence. Complete engine or
+cluster slices can still be inspected.
+
+\section{Three rates that answer different questions}
+For a fully judged slice, let $N$ count successful samples, $M_b$ count samples
+mentioning brand $b$, and $Q_b$ count samples recommending it. Then
+\begin{align*}
+\text{Mention rate}_b &= 100\,\frac{M_b}{N},\\
+\text{Recommendation rate}_b &= 100\,\frac{Q_b}{N},\\
+\text{Recommendation given mention}_b &= 100\,\frac{Q_b}{M_b}.
+\end{align*}
+If Northstar appears in 12 of 20 answers and is recommended in 8, the three rates
+are 60\%, 40\%, and 66.7\%. These numbers are a hypothetical arithmetic example,
+not results of a live collection. The conditional rate is higher because its
+denominator contains only answers that mention the brand.
+
+Share of voice uses another denominator. With tracked brand set $\mathcal{B}$,
+\[
+\text{Share of voice}_b = 100\,\frac{M_b}{\sum_{c\in\mathcal{B}}M_c}.
+\]
+An answer mentioning three tracked brands contributes three mentioned-sample
+counts to that denominator. Repeating a brand name several times in the same
+answer does not create extra mentions for this metric. Share of voice measures
+the tracked set; it is not a share of all brands or a market share. Adding a
+competitor can change it even when the stored answers are unchanged.
+
+\section{Position, framing, and citations}
+Average first position averages the brand's first-appearance rank among extracted
+tracked-brand mentions where a position is available. It is not a token offset,
+search-result position, or ranking among every untracked alternative. Missing
+positions do not enter its denominator.
+
+The sentiment mix divides mentioned samples into recommended, neutral, and negative
+framing. Here ``sentiment'' refers to those task-specific judge labels. A neutral
+mention is not a failed recommendation question; a missing framing answer remains
+an extraction failure.
+
+Citation influence counts domain co-occurrence with and without a focal-brand
+mention. The current API collector does not populate native citation metadata;
+the judge can extract domains named in answer text. Such a domain is not proof
+that the provider browsed or relied on that source. Neither co-occurrence nor the
+leaderboard establishes causal influence. The human snapshot's second citation
+column is labeled ``Carries competitors''; interpret its count as \emph{without
+the focal brand}, which need not mean a competitor was mentioned.
+
+\section{Nulls and small samples}
+A percentage with a zero denominator is undefined. JSON uses \code{null}; human
+tables show a dash. Incomplete judgment also withholds affected values. Mention
+and recommendation cells retain the successful-sample count as \code{n}; conditional
+denominators remain unknown, represented as \code{n: 0}, until judgment is complete.
+Use coverage to distinguish these cases.
+
+Cells with denominators below 20 carry a small-sample flag, and human snapshots
+mark them with a dagger. This is a descriptive guard, not a confidence interval
+or significance test. In particular, share-of-voice \code{n} counts tracked-brand
+mentioned-sample events, not independent answers. Inspect the sample coverage too.
+
+\section{Retrieve bounded slices}
+\begin{lstlisting}
+aivis report --run RUN_ID --view metrics --brand Northstar
+aivis report --run RUN_ID --view metrics \
+  --engine gpt-4o --cluster category
+aivis report --run RUN_ID --view metrics --format csv \
+  > brand-metrics.csv
+aivis report --run RUN_ID --view prompts --limit 20
+aivis report --run RUN_ID --view evidence \
+  --prompt-id PROMPT_ID --limit 3
+\end{lstlisting}
+
+The metric CSV includes values, denominators, small-sample flags, run ID, and
+reportability. It exports the selected page. If \code{next_offset} is present in
+a JSON view, fetch the next page with \code{--offset}; do not assume the first
+page is a complete large table. Unsupported filters return a structured error.
+
+\section{Trace a statement to an answer}
+Evidence records include an exact response excerpt, sample and prompt IDs,
+engine, observations, and a stored source path. Retrieve an exact record with:
+\begin{lstlisting}
+aivis report --run RUN_ID --view evidence \
+  --evidence-id sample:SAMPLE_ID
+\end{lstlisting}
+An excerpt is selected evidence, not automatically representative of all answers.
+Use the supplied metric values for numerical claims, and use multiple answers when
+describing a recurring pattern. Do not reconstruct rates from a few quoted excerpts.
+
+For an agent or another reporting process, write a deterministic handoff:
+\begin{lstlisting}
+aivis report-context --run RUN_ID --out report-context.json \
+  --evidence-limit 0
+\end{lstlisting}
+This includes canonical metrics and evidence IDs with a follow-up retrieval path,
+while omitting full evidence records. It creates a data handoff; it does not draft
+a narrative report. Report and export commands use the latest observation version;
+when method-specific evidence must survive later re-extraction, use the pinned
+comparison retrieval described next.

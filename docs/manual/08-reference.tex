@@ -1,0 +1,126 @@
+\chapter{Command reference}
+\section{Orientation and project selection}
+\begin{lstlisting}
+aivis version
+aivis guide
+aivis capabilities
+aivis --help
+aivis COMMAND --help
+aivis --project PATH COMMAND
+aivis --human report
+aivis --human diff
+\end{lstlisting}
+Default command output is a JSON envelope with \code{status}, \code{command},
+\code{data}, \code{warnings}, \code{errors}, and \code{next_steps}.
+Global \code{--format table} is an alias for human rendering where supported.
+The \code{--format csv} option on a metrics report belongs after \code{report};
+it produces CSV directly rather than a JSON envelope.
+
+\section{Setup and library maintenance}
+\begin{lstlisting}
+aivis init --brand NAME --competitors A,B --no-generate
+aivis configure --engines ENGINE_A,ENGINE_B \
+  --samples-per-prompt N
+aivis prompts add TEXT --cluster CLUSTER
+aivis prompts list [--cluster CLUSTER] [--all]
+aivis prompts rm PROMPT_ID
+aivis prompts import FILE.csv
+aivis prompts export --format json
+aivis config get KEY
+aivis config set KEY VALUE
+aivis config competitors add NAME
+aivis config competitors rm NAME
+\end{lstlisting}
+Square brackets here mark optional arguments; do not type the brackets. Configuration
+values are parsed as YAML, so quote a YAML list as one shell argument when setting
+aliases. Engine selection operates on the project's configured API catalog.
+
+\section{Collection and extraction}
+\begin{lstlisting}
+aivis run --dry-run
+aivis doctor [--fix]
+aivis run [--engines CSV] [--cluster CSV] [--sample N] \
+  [--no-extract] [--notes TEXT]
+aivis extract --run SELECTOR --estimate [--judge-version N]
+aivis extract --run SELECTOR [--judge-version N]
+\end{lstlisting}
+\code{run} and non-estimate \code{extract} may incur inference charges.
+\code{extract --run all} processes the stored runs; review the estimate first.
+\code{--sample} chooses prompts, while \code{--samples-per-prompt} on
+\code{configure} sets repetition count.
+
+\section{Run selectors}
+\begin{longtable}{p{.24\textwidth}p{.66\textwidth}}
+\toprule Selector & Meaning \\\midrule\endhead
+\code{last} & Newest run regardless of collection status. Default for report, report-context, extraction, and export. \\
+\code{last-complete} & Newest complete collection run; judgment may still be incomplete. Default target for diff. \\
+Explicit run ID & Exactly that run. \\
+\code{all} & Supported by extraction and export, not a single report or diff endpoint. \\
+\bottomrule
+\end{longtable}
+
+\section{Report and handoff commands}
+\begin{lstlisting}
+aivis report --run SELECTOR
+aivis report --run SELECTOR --view VIEW
+aivis report --run SELECTOR --view metrics --format csv
+aivis report-context --run SELECTOR --out FILE.json \
+  [--evidence-limit N] [--excerpt-chars N]
+aivis export --run SELECTOR --format csv --out DIRECTORY
+aivis export --run SELECTOR --format json --out FILE.json
+\end{lstlisting}
+
+\begin{longtable}{p{.20\textwidth}p{.70\textwidth}}
+\toprule Report view & Supported filters \\\midrule\endhead
+\code{metrics} & \code{--brand}, \code{--engine}, \code{--cluster}; engine and cluster intersect. \\
+\code{prompts} & \code{--engine}, \code{--cluster}, \code{--prompt-id}. \\
+\code{evidence} & \code{--brand}, \code{--engine}, \code{--cluster}, \code{--prompt-id}, \code{--evidence-id}. Brand filtering selects that brand's observation, including absence. \\
+\code{engines} & \code{--engine}. \\
+\code{clusters} & \code{--cluster}. \\
+Other views & \code{coverage}, \code{run}, and \code{methodology} accept no row filters; each returns one structured row. \\
+\bottomrule
+\end{longtable}
+
+The default snapshot's engine filter is plural, \code{--engines}; structured
+views use singular \code{--engine}. Do not combine the plural filter with a view.
+Use canonical engine IDs in report-view filters; do not assume every filter
+normalizes provider aliases.
+
+\section{Comparison commands}
+\begin{lstlisting}
+aivis diff [--from SELECTOR] [--to SELECTOR] --view VIEW
+aivis diff --view metrics --brand NAME
+aivis diff --view prompts --prompt-id PROMPT_ID
+aivis diff --view gaps --min-gap-samples N
+aivis diff --view evidence --evidence-id sample:SAMPLE_ID
+aivis diff --from-judge-version N --to-judge-version N
+\end{lstlisting}
+Diff views are \code{summary}, \code{metrics}, \code{prompts}, \code{gaps},
+\code{evidence}, \code{coverage}, and \code{methodology}. Engine, cluster, and
+prompt-ID filters narrow the selection. Brand filtering is supported for metrics,
+gaps, and evidence only. Evidence-ID selection requires the evidence view.
+Diff emits JSON or human output; CSV diff output is not implemented.
+
+\section{Pagination and bounds}
+\begin{longtable}{p{.34\textwidth}rr}
+\toprule Option & Report views & Diff views \\\midrule\endhead
+Default \code{--limit} & 100 & 20 \\
+Maximum \code{--limit} & 1,000 & 1,000 \\
+Default \code{--offset} & 0 & 0 \\
+Default \code{--excerpt-chars} & 1,200 & 600 \\
+Maximum \code{--excerpt-chars} & 10,000 & 10,000 \\
+Default \code{--max-bytes} & 100,000 & 100,000 \\
+Maximum \code{--max-bytes} & 1,000,000 & 1,000,000 \\
+\bottomrule
+\end{longtable}
+An oversized response returns a structured error suggesting a narrower view,
+smaller page, or shorter excerpt. Follow \code{next_offset} until it is null to
+obtain all rows. A report-context file has separate evidence controls; omitting
+\code{--evidence-limit} retains the full evidence array and can create a large file.
+
+\section{Exit status is only the first check}
+\code{run} returns 0 when the requested work completes and 1 for operational
+failure, including partial collection or failed extraction. \code{diff} returns 0
+for a valid request even when comparability is incompatible or no-overlap; inspect
+the structured result. Invalid arguments, selectors, or store records yield an
+error. Threshold-based exit 2 is future work, not an alerting contract in this edition.

@@ -23,16 +23,19 @@ from .config import (
 )
 from .environment import load_local_env
 from .export import export_csv, export_json
-from .extract import ExtractionError, extract_run
+from .extract import FIRST_PASS_QUESTIONS, ExtractionError, extract_run
 from .discovery import discovery, normalize_engine, validate_cluster
 from .inspection import VIEWS, check_output_size, inspect_context, metrics_csv
 from .models import RunPlan
+from .models import CompetitorDiscovery
+from .competitor_discovery import apply_candidates, discover_competitors, eligible_samples, review_candidates
 from .prompts import add_prompt, import_csv, retire_prompt
 from .report import render_snapshot, snapshot_data
 from .report_context import build_report_context, write_report_context
 from .store import Store, StoreError
 from .util import find_project
 from .workflow import collect_run
+from .diff import VIEWS as DIFF_VIEWS, build_diff, inspect_diff, render_diff, resolve_comparison
 
 app = typer.Typer(no_args_is_help=True, help="Measure brand visibility in AI-generated answers.")
 prompts_app = typer.Typer(no_args_is_help=True)
@@ -41,6 +44,7 @@ competitors_app = typer.Typer(no_args_is_help=True)
 app.add_typer(prompts_app, name="prompts")
 app.add_typer(config_app, name="config")
 config_app.add_typer(competitors_app, name="competitors")
+app.add_typer(competitors_app, name="competitors")
 
 
 class State:
@@ -300,6 +304,50 @@ def configure(
     )
 
 
+@competitors_app.command("discover")
+def discover_competitors_cmd(
+    category: str = typer.Option(..., "--category"),
+    run: str = typer.Option("last-complete", "--run"),
+    model: str = typer.Option("gpt-4.1", "--model"),
+    estimate: bool = typer.Option(False, "--estimate"),
+    apply: bool = typer.Option(False, "--apply"),
+    saved: bool = typer.Option(False, "--saved", help="Reuse saved candidates; --review still incurs inference."),
+    review: bool = typer.Option(False, "--review", help="Paid category filtering and name consolidation."),
+    min_samples: int = typer.Option(2, "--min-samples", min=1),
+) -> None:
+    """Discover competitors from complete unbranded answers, with evidence IDs."""
+    store = Store(project_path())
+    rid = resolve_run(store, run, "aivis competitors discover")
+    config = load_config(store.project)
+    try:
+        if estimate:
+            emit("aivis competitors discover", {"run_id": rid,
+                 "discovery_calls": (0 if saved else len(eligible_samples(store, rid))) + int(review),
+                 "judge_model": model})
+            return
+        with store.locked():
+            if saved:
+                result = CompetitorDiscovery.model_validate_json(
+                    (store.data / "discovery" / rid / "candidates.json").read_text())
+                if result.run_id != rid or result.category != category:
+                    raise ValueError("Saved discovery does not match the requested run/category")
+            else:
+                result = discover_competitors(store, rid, config, category, model)
+            if review:
+                if result.consolidated:
+                    raise ValueError("Saved candidates are already consolidated")
+                result = review_candidates(store, config, result)
+            if apply:
+                apply_candidates(store, config, result, min_samples)
+        emit("aivis competitors discover", {**result.model_dump(mode="json"), "applied": apply},
+             warnings=["Some source answers were not extracted; candidates are provisional."]
+             if result.failures else [],
+             next_steps=["Review names, aliases and evidence; use --saved --apply to freeze candidates.",
+                         "Use a new judge version if the tracked vocabulary changed."])
+    except (ValueError, OSError) as exc:
+        fail("aivis competitors discover", "discovery_failed", str(exc))
+
+
 @app.command("run")
 def run_cmd(
     engines: str | None = typer.Option(None, "--engines"),
@@ -345,7 +393,7 @@ def run_cmd(
                 "plan": plan.model_dump(),
                 "remote_inference": config.collection.remote,
                 "collection_calls": calls,
-                "judge_first_pass_calls": 0 if no_extract else 3 * calls,
+                "judge_first_pass_calls": 0 if no_extract else FIRST_PASS_QUESTIONS * calls,
                 "judge_framing_calls": f"0–{0 if no_extract else calls * len(config.tracked_brands)}",
             },
         )
@@ -399,7 +447,7 @@ def extract(
             {
                 "judge_version": version,
                 "missing_samples": missing,
-                "first_pass_calls": 3 * sum(missing.values()),
+                "first_pass_calls": FIRST_PASS_QUESTIONS * sum(missing.values()),
                 "framing_calls": f"0–{sum(missing.values()) * len(config.tracked_brands)}",
             },
         )
@@ -493,6 +541,67 @@ def report(
         emit("aivis report", snapshot_data(store, run, config, selected))
 
 
+@app.command("diff")
+def diff_cmd(
+    from_run: str | None = typer.Option(
+        None, "--from", help="Baseline selector; defaults to the preceding complete run."
+    ),
+    to_run: str = typer.Option(
+        "last-complete", "--to", help="Target run ID, last, or last-complete."
+    ),
+    view: str = typer.Option(
+        "summary", "--view", help="summary, metrics, prompts, gaps, evidence, coverage, methodology"
+    ),
+    engine: str | None = typer.Option(None, "--engine"),
+    cluster: str | None = typer.Option(None, "--cluster"),
+    brand: str | None = typer.Option(None, "--brand", help="Filter metrics, gaps, or evidence."),
+    prompt_id: str | None = typer.Option(None, "--prompt-id"),
+    evidence_id: str | None = typer.Option(None, "--evidence-id"),
+    from_judge_version: int | None = typer.Option(None, "--from-judge-version", min=1),
+    to_judge_version: int | None = typer.Option(None, "--to-judge-version", min=1),
+    min_gap_samples: int = typer.Option(2, "--min-gap-samples", min=1),
+    limit: int = typer.Option(20, "--limit", min=1, max=1000),
+    offset: int = typer.Option(0, "--offset", min=0),
+    excerpt_chars: int = typer.Option(600, "--excerpt-chars", min=1, max=10000),
+    max_bytes: int = typer.Option(100000, "--max-bytes", min=2048, max=1000000),
+) -> None:
+    """Compare matched measurements and inspect current competitive gaps without inference."""
+    store = Store(project_path())
+    try:
+        if brand is not None and view not in {"metrics", "gaps", "evidence"}:
+            raise ValueError("--brand is supported by --view metrics, gaps, or evidence")
+        if cluster is not None:
+            validate_cluster(cluster)
+        before, after = resolve_comparison(store, from_run, to_run)
+        if engine is not None:
+            available = set(
+                store.load_run(before).plan.engines + store.load_run(after).plan.engines
+            )
+            engine = normalize_engine(engine, available)
+        payload = build_diff(
+            store,
+            before,
+            after,
+            before_version=from_judge_version,
+            after_version=to_judge_version,
+            engine=engine,
+            cluster=cluster,
+            brand=brand,
+            prompt_id=prompt_id,
+            min_gap_samples=min_gap_samples,
+            excerpt_chars=excerpt_chars,
+        )
+        result = inspect_diff(
+            payload, view, limit=limit, offset=offset, evidence_id=evidence_id, max_bytes=max_bytes
+        )
+    except (ValueError, StoreError) as exc:
+        fail("aivis diff", "invalid_comparison", str(exc), next_steps=["aivis diff --help"])
+    if state.human:
+        render_diff(result, stdout)
+    else:
+        emit("aivis diff", result.model_dump(mode="json"), next_steps=["aivis diff --help"])
+
+
 @app.command("export")
 def export_cmd(
     format_: str = typer.Option(..., "--format"),
@@ -572,6 +681,22 @@ def guide() -> None:
                 "ID": "Exact run",
             },
             "report_views": VIEWS,
+            "diff_views": DIFF_VIEWS,
+            "comparison_workflow": [
+                "aivis diff",
+                "aivis diff --view prompts",
+                "aivis diff --view gaps",
+                "aivis diff --view evidence --evidence-id sample:ID",
+            ],
+            "competitor_discovery_workflow": [
+                "aivis init --brand NAME",
+                "aivis run --cluster category,use_case --no-extract --dry-run",
+                "aivis doctor",
+                "aivis run --cluster category,use_case --no-extract",
+                "aivis competitors discover --run RUN_ID --category CATEGORY --estimate",
+                "aivis competitors discover --run RUN_ID --category CATEGORY",
+                "Review candidates and evidence before --saved --apply.",
+            ],
             "measurement_policy": {
                 "incomplete_judgment": "Affected metric values are null; retry aivis extract.",
                 "extraction_retry": "Only missing observations are judged; successful files are preserved.",
@@ -583,7 +708,7 @@ def guide() -> None:
             },
             "workflow": [
                 "aivis capabilities",
-                "aivis init --brand NAME --competitors A,B",
+                "aivis init --brand NAME",
                 "aivis prompts add TEXT --cluster category",
                 "aivis prompts list",
                 "aivis configure --engines ENGINE[,ENGINE] --samples-per-prompt N",
@@ -614,11 +739,15 @@ def capabilities() -> None:
         {
             **catalog,
             "report_views": VIEWS,
+            "diff_views": DIFF_VIEWS,
             "run_selectors": ["last", "last-complete", "<run-id>"],
             "store": "flat-json-v1",
             "collection": ["edsl-api"],
+            "competitor_discovery": "saved unbranded answers; evidence-backed candidates; explicit apply",
+            "model_configuration": "stable engine ID plus optional model and service",
+            "output_budget": "sampling.max_tokens; finish reasons and truncation in coverage",
             "exports": ["csv", "json"],
-            "later_milestones": ["trend", "diff", "playwright", "html"],
+            "later_milestones": ["trend", "playwright", "html"],
         },
     )
 

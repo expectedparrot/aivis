@@ -1,0 +1,111 @@
+\chapter{Recover failures and maintain a series}
+\section{Separate collection health from judgment health}
+A sample can be \code{ok}, \code{error}, \code{not_present}, or \code{blocked}.
+The current API collector ordinarily produces \code{ok} or \code{error}; the other
+statuses support surfaces not implemented in this edition. A run can be
+\code{running}, \code{complete}, \code{partial}, or \code{failed}.
+
+Collection status and extraction status are separate. A run with every answer
+collected can have \code{status: complete} and \code{extraction_status: failed}.
+In that case \code{run} exits 1. An intentional \code{--no-extract} run reports
+\code{skipped} and can exit 0 when collection is complete.
+
+\section{Retry judgment without replacing answers}
+Missing or malformed judge answers remain unmeasured. They do not become
+``not mentioned'' or ``neutral.'' Valid observations are saved even when other
+samples fail, and failed sample IDs remain eligible for extraction.
+
+\begin{lstlisting}
+aivis report --run RUN_ID --view coverage
+aivis extract --run RUN_ID --estimate
+# After reviewing any additional inference work:
+aivis extract --run RUN_ID
+\end{lstlisting}
+The retry judges only missing observations at that version and preserves successful
+observation files. The stored answers are not recollected. Errors include recovery
+guidance, and version-level metadata records extraction failures.
+
+Failed collection samples are a different problem. Finalized sample files are
+immutable. There is no collection-resume command in this edition: another
+\code{run} creates a new collection. Narrow an approved replacement plan with
+engine or cluster filters if appropriate, and keep the partial run for audit.
+
+\section{Change the method explicitly}
+New extraction versions save a method fingerprint and configuration snapshot.
+Changing the judge, brand set, aliases, or extraction implementation requires a
+new version. For a run already judged at version 1:
+\begin{lstlisting}
+aivis config set judge.model gpt-4o-mini
+aivis extract --run RUN_ID --judge-version 2 --estimate
+# After approval for the new extraction:
+aivis extract --run RUN_ID --judge-version 2
+\end{lstlisting}
+This is a workflow example; if version 2 already exists with a different method,
+choose another unused version. Merely incrementing the version number does not
+make changed methods comparable. \code{--judge-version} selects that invocation's
+version; it does not update the project's \code{judge.version} setting. Use
+\code{config set judge.version N} when you intend future runs to use $N$ by default.
+
+Earlier observation versions coexist. Default reports and exports use the newest
+version, even if it is incomplete. A partial new extraction can therefore make
+default metrics unavailable until judgment finishes. Use pinned diff versions to
+inspect an earlier comparison instead of mixing old and new labels.
+
+Legacy observations without verified method metadata require a fresh version for
+re-extraction. Legacy runs without prompt snapshots remain readable, but their
+reports disclose that prompt metadata comes from the current library. Do not
+assume historical classifications can be reconstructed from that fallback.
+
+\section{Keep the project auditable}
+\begin{lstlisting}[language={}]
+.aivis/
+  aivis.yaml
+  data/
+    prompts.json
+    runs/RUN_ID/
+      run.json
+      samples/ENGINE/SAMPLE_ID.json
+      observations/v1/extraction.json
+      observations/v1/ENGINE/SAMPLE_ID.json
+  raw/
+  screenshots/
+  .lock
+\end{lstlisting}
+
+Use the CLI for normal inspection rather than editing store files. Deterministic
+JSON formatting and atomic replacement keep records reviewable; project locking
+coordinates writers. Do not change finalized samples to correct an interpretation.
+Re-extract the existing text with a versioned judge method instead.
+
+After a run, review the intended changes and preserve the data locally:
+\begin{lstlisting}
+git status --short
+git add .aivis/data .aivis/aivis.yaml
+git commit -m "Northstar measurement and configuration"
+\end{lstlisting}
+Stored answers can contain private provider responses. A local commit is not
+permission to publish them. Review the repository's audience before pushing or
+sharing exports. Keep credentials, \code{raw/}, \code{screenshots/}, and
+\code{.lock} uncommitted.
+
+\section{Export and automate carefully}
+\begin{lstlisting}
+aivis export --run RUN_ID --format csv --out analysis-csv
+aivis export --run RUN_ID --format json --out answers.json
+\end{lstlisting}
+CSV export writes samples, observations, and citations tables. Join observations
+to samples by sample ID to recover prompt IDs and other collection metadata.
+Export the prompt library separately when text and cluster lookup is needed.
+The metric-table CSV from \code{report --view metrics --format csv} is a different
+artifact: it contains canonical aggregate rates rather than sample-level records.
+
+For recurring collection, a scheduler can run the same approved project and inspect
+its exit code. \code{run} exits 1 for partial collection or failed extraction.
+\code{diff} can exit 0 while reporting an incompatible or empty comparison, so an
+automated consumer must also read \code{comparability}. Threshold-based exit 2 and
+automatic alerts are not implemented. Do not make a scheduler's success condition
+depend on those future features.
+
+Run \code{aivis doctor} when integrity is in doubt. \code{doctor --fix} can remove
+orphaned temporary files and correct recorded count mismatches; it does not repair
+arbitrary damaged response content or reconstruct missing answers.

@@ -92,6 +92,8 @@ class Sample(Record):
     citations: list[Citation] = Field(default_factory=list)
     raw_ref: str | None = None
     error: str | None = None
+    finish_reasons: list[str] = Field(default_factory=list)
+    output_truncated: bool = False
 
 
 class BrandObservation(BaseModel):
@@ -111,6 +113,26 @@ class SampleObservations(Record):
     judged_domains: list[str] = Field(default_factory=list)
 
 
+class CompetitorCandidate(BaseModel):
+    name: str
+    aliases: list[str]
+    evidence_ids: list[str]
+    engines: list[str]
+
+
+class CompetitorDiscovery(Record):
+    run_id: str
+    category: str
+    judge_model: str
+    created_at: str
+    eligible_samples: int
+    judged_samples: int
+    failures: list[str]
+    candidates: list[CompetitorCandidate]
+    consolidated: bool = False
+    excluded_candidates: list[str] = Field(default_factory=list)
+
+
 class ReportInspection(BaseModel):
     """Versioned, paginated report view; metric cells retain canonical denominators."""
 
@@ -118,6 +140,80 @@ class ReportInspection(BaseModel):
     run_id: str
     view: str
     reportability: dict
+    rows: list[dict]
+    total: int
+    offset: int
+    limit: int
+    next_offset: int | None = None
+
+
+class MetricValue(BaseModel):
+    value: float | None
+    n: int
+    small_sample: bool
+
+
+class MetricChange(BaseModel):
+    scope: str
+    brand: str
+    engine: str | None = None
+    cluster: str | None = None
+    metric: str
+    before: MetricValue
+    after: MetricValue
+    delta_pp: float | None
+
+
+class PromptChange(BaseModel):
+    prompt_id: str
+    prompt: str
+    cluster: str
+    engine: str
+    brand: str
+    mention_rate: MetricChange
+    recommendation_rate: MetricChange
+    before_evidence_ids: list[str]
+    after_evidence_ids: list[str]
+
+
+class CompetitiveGap(BaseModel):
+    prompt_id: str
+    prompt: str
+    cluster: str
+    engine: str
+    focal_brand: str
+    competitor: str
+    successful_samples: int
+    gap_samples: int
+    gap_rate_pct: float
+    focal_mentions: int
+    focal_recommendations: int
+    competitor_recommendations: int
+    small_sample: bool
+    evidence_ids: list[str]
+
+
+class DiffEvidence(BaseModel):
+    evidence_id: str
+    sample_id: str
+    run_id: str
+    side: Literal["before", "after"]
+    judge_version: int | None
+    prompt_id: str
+    engine: str
+    cluster: str
+    brand_observations: list[BrandObservation]
+    exact_response_excerpt: str
+    retrieval_command: str
+
+
+class DiffInspection(BaseModel):
+    schema_version: int = 1
+    from_run: str
+    to_run: str
+    view: str
+    comparability: dict
+    coverage: dict
     rows: list[dict]
     total: int
     offset: int

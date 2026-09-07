@@ -10,6 +10,20 @@ from .store import Store
 from .util import config_hash, normalize_domain, utc_now
 
 log = logging.getLogger(__name__)
+EXTRACTION_IMPLEMENTATION = "ordered-v1"
+FIRST_PASS_QUESTIONS = 2
+FRAMING_OPTIONS = [
+    "Recommended — presented as the answer or a top choice",
+    "Neutral mention — named without endorsement",
+    "Negative — criticized, cautioned against, or unfavorably compared",
+]
+
+
+def _choice_label(value: Any, options: list[str]) -> str | None:
+    """EP may return choice codes while other EDSL versions return option text."""
+    if type(value) is int:
+        return options[value] if 0 <= value < len(options) else None
+    return value if isinstance(value, str) else None
 
 
 class ExtractionError(RuntimeError):
@@ -97,7 +111,6 @@ def _edsl_judge(samples: list[Sample], config: Config) -> dict[str, SampleObserv
     try:
         from edsl import (
             Model,
-            QuestionCheckBox,
             QuestionList,
             QuestionMultipleChoice,
             Scenario,
@@ -112,27 +125,32 @@ def _edsl_judge(samples: list[Sample], config: Config) -> dict[str, SampleObserv
     )
     survey = Survey(
         [
-            QuestionCheckBox(
-                question_name="mentioned",
-                question_text="Which tracked brands are mentioned, including aliases?\n\nRESPONSE:\n{{ scenario.response }}",
-                question_options=displays + ["None of these"],
-            ),
             QuestionList(
                 question_name="mention_order",
                 question_text=(
-                    "List mentioned tracked brands in first-appearance order using canonical names."
+                    "List only tracked brands that actually appear inside <response>, "
+                    "in first-appearance order using canonical names. Include passing mentions "
+                    "and comparisons, even without endorsement. Do not list a brand merely "
+                    "because it appears in the tracked-brand reference list."
                     "\nTracked brands: "
-                    + ", ".join(brand.name for brand in config.tracked_brands)
-                    + "\n\nRESPONSE:\n{{ scenario.response }}"
+                    + "; ".join(displays)
+                    + "\n<response>\n{{ scenario.response }}\n</response>"
                 ),
+                include_comment=False,
             ),
             QuestionList(
                 question_name="cited_domains",
                 question_text="List website domains cited, linked, or named as sources; empty list if none.\n\nRESPONSE:\n{{ scenario.response }}",
+                include_comment=False,
             ),
         ]
     )
-    run_options = {"cache": config.collection.judge_cache}
+    run_options = {
+        "cache": config.collection.judge_cache,
+        "fresh": not config.collection.judge_cache,
+        "disable_remote_cache": not config.collection.judge_cache,
+        "remote_inference_results_visibility": "private",
+    }
     if config.collection.remote:
         run_options["offload_execution"] = True
     else:
@@ -143,10 +161,12 @@ def _edsl_judge(samples: list[Sample], config: Config) -> dict[str, SampleObserv
         sid = row.get("scenario.sample_id") or row.get("sample_id")
         first = {
             key: row.get(f"answer.{key}", row.get(key))
-            for key in ("mentioned", "mention_order", "cited_domains")
+            for key in ("mention_order", "cited_domains")
         }
+        # One authoritative ordered list defines both membership and position.
+        first["mentioned"] = first["mention_order"]
         try:
-            if any(row.get(f"error.{key}") for key in first):
+            if any(row.get(f"error.{key}") for key in ("mention_order", "cited_domains")):
                 continue
             _validate_first(first, config)
         except ValueError:
@@ -169,11 +189,9 @@ def _edsl_judge(samples: list[Sample], config: Config) -> dict[str, SampleObserv
         question = QuestionMultipleChoice(
             question_name="framing",
             question_text="How is {{ scenario.brand }} framed?\n\nRESPONSE:\n{{ scenario.response }}",
-            question_options=[
-                "Recommended — presented as the answer or a top choice",
-                "Neutral mention — named without endorsement",
-                "Negative — criticized, cautioned against, or unfavorably compared",
-            ],
+            question_options=FRAMING_OPTIONS,
+            use_code=True,
+            include_comment=False,
         )
         try:
             results2 = (
@@ -189,7 +207,9 @@ def _edsl_judge(samples: list[Sample], config: Config) -> dict[str, SampleObserv
                 continue
             sid = row.get("scenario.sample_id") or row.get("sample_id")
             name = row.get("scenario.brand") or row.get("brand")
-            framing_by_id.setdefault(sid, {})[name] = row.get("answer.framing", row.get("framing"))
+            framing_by_id.setdefault(sid, {})[name] = _choice_label(
+                row.get("answer.framing", row.get("framing")), FRAMING_OPTIONS
+            )
     outputs = {}
     for sample in samples:
         try:
@@ -216,7 +236,7 @@ def extract_run(
         {
             "brands": [brand.model_dump(mode="json") for brand in config.tracked_brands],
             "judge_model": config.judge.model,
-            "implementation": "strict-v1",
+            "implementation": EXTRACTION_IMPLEMENTATION,
         }
     )
     manifest = store.load_extraction(run_id, version)
@@ -232,6 +252,7 @@ def extract_run(
             judge_model=config.judge.model,
             config_snapshot=config.model_dump(mode="json"),
             method_hash=method_hash,
+            implementation=EXTRACTION_IMPLEMENTATION,
         )
     samples = store.missing_observations(run_id, version)
     if not samples:

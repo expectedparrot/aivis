@@ -6,7 +6,7 @@ import pytest
 from typer.testing import CliRunner
 
 from aivis import cli
-from aivis.config import configure_collection, default_config, save_config
+from aivis.config import APIEngine, configure_collection, default_config, save_config
 from aivis.extract import ExtractionError, _edsl_judge, assemble_observations, extract_run
 from aivis.inspection import inspect_context
 from aivis.metrics import (
@@ -23,7 +23,7 @@ from aivis.prompts import add_prompt, retire_prompt
 from aivis.report import snapshot_data
 from aivis.report_context import build_report_context
 from aivis.store import Store, write_json
-from aivis.util import sample_id, utc_now
+from aivis.util import config_hash, sample_id, utc_now
 
 
 @pytest.fixture
@@ -100,7 +100,7 @@ def test_missing_judge_answers_remain_retryable(project, monkeypatch, bad):
     assert len(store.load_extraction(rid, 1).failures) == 2
 
 
-@pytest.mark.parametrize("framing", [None, "", "unclear"])
+@pytest.mark.parametrize("framing", [None, "", "unclear", -1, 3, True])
 def test_missing_framing_does_not_become_neutral(project, monkeypatch, framing):
     _, config, _ = project
     _, samples = seed(project)
@@ -137,6 +137,21 @@ def test_explicit_absence_is_a_valid_measurement(project, monkeypatch):
     outputs = _edsl_judge(samples, config)
     assert list(outputs) == [samples[0].sample_id]
     assert all(not brand.mentioned for brand in outputs[samples[0].sample_id].brands)
+
+
+@pytest.mark.parametrize("code,valid", [(0, True), (-1, False), (3, False), (True, False)])
+def test_remote_numeric_framing_codes_are_decoded_strictly(project, monkeypatch, code, valid):
+    _, config, _ = project
+    _, samples = seed(project)
+    sid = samples[0].sample_id
+    fake_edsl(monkeypatch, first=[{
+        "sample_id": sid, "mention_order": ["Acme"],
+        "cited_domains": [],
+    }], framing=[{"sample_id": sid, "brand": "Acme", "framing": code}])
+    outputs = _edsl_judge(samples, config)
+    assert (sid in outputs) is valid
+    if valid:
+        assert outputs[sid].brands[0].framing == "recommended"
 
 
 def test_successful_two_pass_judgment_and_framing_failure(project, monkeypatch):
@@ -197,6 +212,25 @@ def test_legacy_extraction_requires_new_version(project):
     with pytest.raises(ExtractionError, match="Legacy observations"):
         extract_run(store, rid, config, judge=lambda rows, cfg: {})
     assert len(store.load_observations(rid, 1)) == 1
+
+
+def test_old_prompt_implementation_requires_new_observation_version(project):
+    store, config, _ = project
+    rid, samples = seed(project)
+    extract_run(store, rid, config, judge=lambda rows, cfg: {
+        s.sample_id: observation(s, cfg) for s in rows
+    })
+    manifest = store.load_extraction(rid, 1)
+    manifest.implementation = "strict-v1"
+    manifest.method_hash = config_hash({
+        "brands": [b.model_dump(mode="json") for b in config.tracked_brands],
+        "judge_model": config.judge.model,
+        "implementation": "strict-v1",
+    })
+    store.write_extraction(rid, manifest)
+    with pytest.raises(ExtractionError, match="new --judge-version"):
+        extract_run(store, rid, config, judge=lambda rows, cfg: {})
+    assert len(store.load_observations(rid, 1)) == len(samples)
 
 
 def test_retry_preserves_successful_observations_and_finalized_samples(project):
@@ -331,7 +365,7 @@ def test_legacy_run_reports_prompt_metadata_limit(project):
 def test_collection_exit_policy_and_selected_prompt_snapshot(project, monkeypatch, successful):
     store, _, prompt = project
     add_prompt(store, "Excluded question", "comparison")
-    fake_edsl(
+    fake = fake_edsl(
         monkeypatch,
         collection=[
             {
@@ -360,6 +394,33 @@ def test_collection_exit_policy_and_selected_prompt_snapshot(project, monkeypatc
     assert payload["data"]["run"]["counts"]["ok"] == successful
     assert len(payload["data"]["run"]["prompt_snapshot"]) == 1
     assert payload["data"]["extraction_status"] == "skipped"
+    options = fake.QuestionFreeText.return_value.by.return_value.by.return_value.run.call_args.kwargs
+    assert options["fresh"] is True
+    assert options["disable_remote_cache"] is True
+    assert options["remote_inference_results_visibility"] == "private"
+
+
+def test_named_engine_maps_remote_model_and_records_output_cutoff(project, monkeypatch):
+    store, config, prompt = project
+    config.engines.api = [APIEngine(id="llama", model="meta-llama/test", service="deep_infra")]
+    config.sampling.max_tokens = 8192
+    config.sampling.runs_per_prompt = 1
+    save_config(store.project, config)
+    fake = fake_edsl(monkeypatch, collection=[{
+        "prompt_id": prompt.prompt_id, "model": "meta-llama/test", "sample_index": 0,
+        "response": "Acme", "response_raw_model_response": {
+            "choices": [{"finish_reason": "length"}], "unrelated": "not retained",
+        },
+    }])
+    result = CliRunner().invoke(cli.app, ["--project", str(store.project), "run", "--no-extract"])
+    assert result.exit_code == 0
+    fake.Model.assert_called_once_with("meta-llama/test", service_name="deep_infra", max_tokens=8192)
+    run = store.list_runs()[-1]
+    row = list(store.iter_samples(run.run_id))[0]
+    assert row.engine == "llama" and row.output_truncated
+    assert row.finish_reasons == ["length"]
+    context = build_report_context(store, run.run_id, config)
+    assert context["coverage"]["output_truncated"] == 1
 
 
 def test_extraction_failure_has_structured_cli_recovery(project, monkeypatch):
@@ -388,7 +449,7 @@ def test_extraction_failure_has_structured_cli_recovery(project, monkeypatch):
     assert json.loads(retry.stdout)["errors"][0]["code"] == "extraction_failed"
 
 
-@pytest.mark.parametrize("skip, expected", [(False, 6), (True, 0)])
+@pytest.mark.parametrize("skip, expected", [(False, 4), (True, 0)])
 def test_dry_run_counts_judge_questions(project, skip, expected):
     store, _, _ = project
     args = ["--project", str(store.project), "run", "--dry-run"]

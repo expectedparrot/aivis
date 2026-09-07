@@ -1,0 +1,20 @@
+% Shared command syntax highlighting; no shell escape or external highlighter.
+\lstdefinelanguage{aivis}{
+  language=bash,
+  alsoletter={-},
+  morekeywords=[2]{aivis,ep,uv,python,latexmk},
+  morekeywords=[3]{init,configure,config,set,get,run,doctor,report,report-context,
+    prompts,import,export,list,add,rm,extract,discover,competitors,capabilities,
+    guide,version,diff,models,tool,install},
+  morekeywords=[4]{--brand,--competitors,--project,--engines,--engine,--model,
+    --samples-per-prompt,--cluster,--run,--view,--dry-run,--no-extract,--notes,
+    --estimate,--judge-version,--evidence-id,--prompt-id,--excerpt-chars,--format,
+    --human,--help,--limit,--offset,--out,--from,--to,--apply,--category,
+    --min-samples,--review,--saved,--service,--text,--no-generate,--python,--output},
+  keywordstyle=[2]\color{blue!70!black}\bfseries,
+  keywordstyle=[3]\color{teal!70!black}\bfseries,
+  keywordstyle=[4]\color{violet!80!black},
+  stringstyle=\color{green!40!black},
+  commentstyle=\color{black!50}\itshape
+}
+\lstset{language=aivis}

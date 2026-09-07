@@ -1,0 +1,612 @@
+\part{How to use aivis}
+\section{Your assignment: make AI visibility measurable}
+You are the technical person a marketing, growth, or product lead has asked to
+answer a deceptively simple question: ``Do AI assistants recommend us?'' Your job
+is to turn that request into a measurement process that a colleague can inspect,
+repeat, and use to make a decision. A screenshot of one favorable answer will not
+serve that purpose. You need a defined instrument, saved evidence, clear
+denominators, and a candid account of what the instrument does not cover.
+
+An answer can name the brand, recommend it for a particular need, mention it only
+as a comparison, or omit it entirely. Those are different outcomes. Aivis provides
+the collection, extraction, and reporting machinery; you remain responsible for
+choosing the questions and deciding whether the resulting measurement is fit for
+the business decision.
+
+For this worked example, the product category is an \textbf{elite, full-time U.S.
+MBA}, and the focal brand---the school whose visibility we want to understand---is
+\textbf{Harvard Business School (HBS)}. We are using HBS as a worked example; this
+does not imply that HBS commissioned the study. Translate the stakeholder's broad
+request into the following answerable question:
+\begin{quote}
+When the selected API models answer our MBA applicant questions, how often do
+they mention and recommend HBS, and for which applicant needs do competing
+schools appear instead?
+\end{quote}
+This can help a team decide which questions deserve closer investigation. For
+example, strong visibility for general management alongside weak visibility for
+technology product management would suggest reviewing how the school's
+technology career proposition is explained. It would not establish the cause of
+the model's behavior or prove that a marketing intervention would change it.
+
+The respondents in this study are \emph{models}. We did not survey prospective
+students, measure application decisions, or retrieve a sample of actual customer
+searches. The prompts are an analyst-selected measurement instrument. Likewise,
+we did not ask the models to judge which school is objectively best. We observed
+what they say when asked for advice.
+
+\subsection{Agree on the deliverable before buying answers}
+For a first assignment, promise a baseline and an evidence-backed investigation
+list. Do not promise a universal ``AI visibility score'' or a causal evaluation of
+the company's marketing. Write a short study brief with your stakeholder:
+\begin{longtable}{p{.26\linewidth}p{.65\linewidth}}
+\toprule Decision to settle & HBS example and practical implication \\\midrule\endhead
+Business use & Identify applicant intents where HBS is missing or weakly recommended, so the team can investigate its information and positioning. \\
+Audience and scope & Prospective full-time U.S. MBA applicants. Executive, part-time, and non-U.S. programs are outside this first instrument. \\
+Questions & Build eight unbranded prompts: four about choosing a program and four about a career goal. Review the wording with the stakeholder before collecting answers. \\
+Comparison set & Begin with HBS only. Discover schools in unbranded answers, review names and aliases, then freeze the vocabulary before measurement. \\
+Execution budget & Approve prompts, engines, repetitions, judge work, and room for bounded recovery. A dry-run call count is not a cost ceiling. \\
+Acceptance standard & Every planned attempt is accounted for, completion reasons are checked, extraction coverage is explicit, and numerical claims lead back to evidence. \\
+Handoff & A reproducible project, an evidence-linked report, actual cost, and proposed investigations with limitations. \\
+\bottomrule
+\end{longtable}
+If a lead later asks for a different audience, model, or competitor set, make that
+a visible change to the study brief. A score can move because you changed the
+instrument. Preserve the original baseline so those changes can be distinguished
+from changes in the answers.
+
+\section{What the package does, and where EP fits}
+Aivis is a Python command-line package for organizing a brand-visibility study.
+You specify the brands, prompts, models, and repetition count. It collects
+answers, saves them, extracts a structured description of each answer, and
+computes metrics that can be traced back to the underlying text.
+
+\begin{center}
+\begin{tikzpicture}[
+  stage/.style={draw=blue!45,fill=blue!3,rounded corners,align=left,
+    text width=.83\linewidth,inner sep=8pt,font=\small},
+  flow/.style={->,thick,blue!60},node distance=6mm]
+\node[stage] (plan) {\textbf{1. Define the study in aivis}\\
+HBS; unbranded applicant prompts; a broad model panel; a discovery phase.};
+\node[stage,below=of plan] (collect) {\textbf{2. Collect through EDSL and Expected Parrot}\\
+Collect discovery answers, identify competitors, then buy separate measurement answers.};
+\node[stage,below=of collect] (judge) {\textbf{3. Extract observations with a judge model}\\
+Read each saved answer: which schools appear, in what order, and with what framing?};
+\node[stage,below=of judge] (measure) {\textbf{4. Compute metrics locally in aivis}\\
+Count mentions and recommendations within a defined set of answers.};
+\node[stage,below=of measure] (review) {\textbf{5. Inspect evidence and interpret the result}\\
+Read recurring omissions, verify the labels, and decide what to investigate next.};
+\draw[flow] (plan)--(collect);
+\draw[flow] (collect)--(judge);
+\draw[flow] (judge)--(measure);
+\draw[flow] (measure)--(review);
+\end{tikzpicture}
+\end{center}
+
+\textbf{EDSL} is the library aivis uses to construct and run questions against
+language models. \textbf{Expected Parrot (EP)} provides remote execution for those
+jobs using the configured account. In this study, both collecting answers and
+judging them used real EP calls. Reading saved reports, calculating metrics, and
+building this PDF run locally and do not make model calls.
+
+The collection and judgment roles are separate. During collection, each panel
+model answers the applicant's question. During extraction, a judge receives the
+\emph{saved answer} and labels its contents. The judge is not another applicant
+respondent, and its labels are not additional answers in the measurement denominator.
+
+\subsection{The objects you will encounter}
+\begin{longtable}{p{.20\linewidth}p{.71\linewidth}}
+\toprule Object & Meaning in the HBS study \\\midrule\endhead
+Project & The directory containing the study configuration, prompt library, and runs. \\
+Prompt & One saved applicant question, with a stable identifier. \\
+Cluster & A label for the question's intent, such as \texttt{use\_case}. It does not itself change the instructions sent to a model. \\
+Engine & A stable local identifier for a collection model and service. \\
+Sample & One returned answer attempt for a prompt, engine, and repetition within a run. \\
+Run & One collection plan plus its saved configuration, selected prompts, and answers. \\
+Observation & The extracted school labels for one successful sample. \\
+Judge version & A numbered set of observations, allowing a new extraction method to coexist with an older one. \\
+\bottomrule
+\end{longtable}
+The saved answer and its interpretation are deliberately separate. We can
+re-extract an answer after changing the judge without asking the collection model
+the applicant question again. Finalized samples remain unchanged.
+
+\section{Discover competitors before defining the tracked universe}
+Starting with the schools you already think compete with HBS can hide specialized
+alternatives. Begin with the focal brand alone. Collect answers to unbranded
+questions and ask which schools actually occur in them. This is an open-ended
+discovery step, followed by a review and a separate measurement step.
+
+The expanded study uses eight models: GPT-4.1, GPT-4.1-mini, Claude Sonnet 4.6,
+Claude Haiku 4.5, Gemini 2.5 Flash, Gemini 2.5 Pro, Llama 3.3 70B, and Qwen3 235B.
+The latter two run through DeepInfra on EP. This covers several model families and
+price tiers. It is a designed panel, not a sample weighted by consumer market share.
+Inspect models separately before pooling results; closely related models are not
+independent votes for a brand.
+
+For discovery, we run the eight unbranded questions once per model: 64 answers.
+\texttt{aivis competitors discover} reads complete, successful unbranded answers
+and extracts candidate brands without a preset competitor list. Each candidate
+has a conventional full name, observed aliases, source sample IDs, and the models
+whose answers contained it. The command verifies each returned name span against
+the saved response. A listed candidate is evidence of a mention, not an endorsement
+or an independently verified competitive relationship.
+
+Review the output for duplicate naming, parent-versus-product ambiguity, and
+category fit. A model can describe the same school with different canonical names;
+an operator still has to resolve that. Keep the original candidate evidence and
+record the resolution. In this study, the selection rule is at least two discovery
+answers after name consolidation. That rule is a reproducible screen, not a claim
+that a once-mentioned school is unimportant.
+
+Freeze the selected names and aliases before the main measurement. Then buy
+\emph{new} answers: eight prompts, eight models, and three repetitions, for 192
+planned measurement answers. Discovery answers do not enter that denominator.
+This separation avoids selecting competitors and estimating their rates from the
+same exact responses. Later discoveries should trigger a documented vocabulary
+revision and a new extraction version, rather than quietly altering historical
+share of voice.
+
+\section{Designing the MBA prompt library}
+Start with the decisions an applicant is making. Someone choosing an MBA may
+want an initial shortlist, general-management training, an alumni network, or a
+career return that justifies the cost. Someone with a specific destination may
+care about consulting, founding a company, finance, or technology product
+management. These give us eight questions to write and inspect.
+
+We label the first four \texttt{category} and the career-specific four
+\texttt{use\_case}. Neither group names HBS or a competitor: a school must enter
+the answer without being supplied in the question. Asking ``Should I choose
+HBS?'' would measure a different task, since the question itself supplies HBS.
+The historical pilot includes such branded questions; our current construction
+keeps its eight-question instrument focused on unprompted visibility.
+
+In the next section we will enter each complete question into aivis. Keep the
+geography and degree format explicit, and request up to five schools so the
+models face a similar shortlist task. This is a design choice that can affect
+which schools appear. Repetitions will show variation in model answers; they
+are not independent applicants or a representative sample of actual searches.
+
+Aliases matter too. ``HBS,'' ``Harvard,'' and ``Harvard MBA'' refer to the focal
+school within this MBA instrument. Similar aliases map ``Wharton'' and ``Booth''
+to their canonical school names. Aivis does not discover the correct alias policy
+for you. Record that policy before measurement and check ambiguous uses in context.
+
+\clearpage
+\section{Running the workflow yourself}
+\subsection{Install or select the local checkout}
+The commands below use the installed \texttt{aivis} command and Python 3.11 or
+newer. To install the current checkout, run the following from the repository root
+in your intended tool environment. Installation can download dependencies; it
+does not purchase model answers.
+\begin{lstlisting}
+uv tool install --python 3.11 .
+aivis version
+aivis guide
+aivis capabilities
+\end{lstlisting}
+We ran the development source directly. In the existing environment, the equivalent
+command prefix from the repository root is:
+\begin{lstlisting}
+PYTHONPATH=src python -m aivis.cli
+\end{lstlisting}
+Thus, replace \texttt{aivis} with that prefix when using this checkout without an
+installed executable. Use the local revision used for the study; a remote release
+may differ from the working copy.
+
+\subsection{Create a fresh study with only the focal brand}
+The following is a setup recipe for a \emph{new} directory, not a reset command
+for the saved HBS run. Start from the repository root:
+\begin{lstlisting}
+mkdir hbs-tutorial
+cd hbs-tutorial
+aivis init --brand "Harvard Business School"
+aivis config set brand.aliases '["HBS", "Harvard", "Harvard MBA"]'
+aivis config get brand
+aivis config get competitors
+aivis prompts list
+\end{lstlisting}
+Initialization creates \texttt{.aivis/aivis.yaml} and an empty prompt library.
+Inspect the returned state: the brand is Harvard Business School with the three
+aliases we supplied, the competitors value is an empty list, and there are zero
+prompts. Naming the brand has not written any applicant questions. We will do
+that next; competitor names will come from the answers we collect later.
+
+\subsection{Write the first applicant question and inspect what was saved}
+Begin with an applicant at the start of the search. The question should establish
+the product and geography, ask for a shortlist, and leave the school names open:
+\begin{lstlisting}
+aivis prompts add --cluster category \
+  "I am considering an elite full-time MBA in the United States. Which five business schools should I investigate first? Explain your recommendations and important differences in fit."
+aivis prompts list
+\end{lstlisting}
+\texttt{prompts add} saves this exact question with a stable prompt ID and its
+\texttt{category} label. The list now has one active prompt. Read the saved text:
+it names no school, asks for five candidates, and asks the model to explain fit.
+The cluster is metadata used to select and group prompts; the model receives
+the question text. No model call has occurred.
+
+\subsection{Expand the category questions one decision at a time}
+An initial shortlist alone cannot tell us whether visibility changes with what
+the applicant values. Add three distinct decision criteria. First, make
+general-management development the applicant's stated priority:
+\begin{lstlisting}
+aivis prompts add --cluster category \
+  "I want an elite full-time U.S. MBA that develops general managers and future business leaders. Recommend up to five programs and explain the trade-offs."
+\end{lstlisting}
+Next, ask about access to an alumni network. This lets us inspect whether a
+network-oriented answer contains the same schools as a leadership-oriented one:
+\begin{lstlisting}
+aivis prompts add --cluster category \
+  "Which elite full-time U.S. MBA programs would you recommend for access to a strong and influential business alumni network? Recommend up to five and explain who each is best suited for."
+\end{lstlisting}
+Finally, make cost part of the applicant's trade-off. We are measuring the
+schools and reasoning in the answer; claims about tuition or career outcomes
+would require separate verification before anyone relied on them:
+\begin{lstlisting}
+aivis prompts add --cluster category \
+  "I am choosing among elite full-time U.S. MBA programs and care about both career opportunities and the total cost of attending. Which programs should I shortlist and what trade-offs should I investigate? Recommend up to five."
+aivis prompts list
+\end{lstlisting}
+The library now contains four \texttt{category} prompts. Check the wording before
+adding more: each keeps the full-time U.S. scope, and none supplies a brand name.
+
+\subsection{Add four concrete career situations}
+Now give the applicant a destination. Start with someone moving into consulting;
+the experience detail makes the situation more concrete without naming schools:
+\begin{lstlisting}
+aivis prompts add --cluster use_case \
+  "I have four years of professional experience and want to move into management consulting after a full-time MBA in the United States. Recommend up to five elite programs and explain your choices."
+\end{lstlisting}
+For entrepreneurship, specify the intention to found a company and meet investors.
+This may elicit a different set of programs than the general-management question:
+\begin{lstlisting}
+aivis prompts add --cluster use_case \
+  "I want to found a company and build relationships with investors after an elite full-time MBA in the United States. Which programs would you recommend? Suggest up to five and explain the trade-offs."
+\end{lstlisting}
+For finance, give both a prior background and a target. Private equity and
+investment management define this particular question's scope; do not treat its
+answers as covering every finance career:
+\begin{lstlisting}
+aivis prompts add --cluster use_case \
+  "I have a finance background and want to pursue private equity or investment management after an elite full-time U.S. MBA. Recommend up to five programs and explain which profiles would fit each."
+\end{lstlisting}
+For technology, use an engineer seeking a move into product management. We will
+return to this exact question when examining differences across models:
+\begin{lstlisting}
+aivis prompts add --cluster use_case \
+  "I am an engineer who wants to move into technology product management through an elite full-time MBA in the United States. Recommend up to five programs and explain your choices."
+aivis --human prompts list
+\end{lstlisting}
+Your project now has eight active prompts: four \texttt{category} and four
+\texttt{use\_case}. These are the same eight question texts used in the expanded
+HBS study, so their stable IDs match that study. Review them as a set with the
+stakeholder. Do these situations cover the business question? Which applicant
+needs are missing? Change the wording now if your assignment calls for it and
+record why; a revised question changes the instrument.
+
+\begin{longtable}{p{.30\linewidth}p{.61\linewidth}}
+\toprule Checkpoint & State we have built \\\midrule\endhead
+Focal brand & Harvard Business School, with HBS, Harvard, and Harvard MBA aliases. \\
+Competitors & None yet; they will be discovered from unbranded answers. \\
+Question library & Eight active prompts, all shown and entered above. \\
+Collection & No answers purchased or saved yet. \\
+Next decision & Which collection models will receive every question? \\
+\bottomrule
+\end{longtable}
+
+\subsection{Build a broad panel from available models}
+Check the live catalog, then save the models you choose in the project:
+\begin{lstlisting}
+ep models --service openai --text --limit 30
+ep models --service anthropic --text --limit 20
+ep models --service google --text --limit 30
+ep models --service deep_infra --text --limit 30
+\end{lstlisting}
+\texttt{aivis capabilities} describes configured engines; it does not query the
+live EP catalog. Catalog presence also needs to be confirmed with a live pilot.
+Choose a few families and capability/cost tiers rather than many near-identical
+dated variants of one model.
+
+Each API engine has a stable local \texttt{id}, an optional provider \texttt{model}
+name, and an optional \texttt{service}. For example, the local ID
+\texttt{llama-3.3-70b} maps to the model
+\texttt{meta-llama/Llama-3.3-70B-Instruct-Turbo} on \texttt{deep\_infra}.
+This keeps provider model names containing slashes out of store directory names.
+Still inside your fresh study directory, save the full panel:
+\begin{lstlisting}
+aivis config set engines.api '[
+  {"id": "gpt-4.1"},
+  {"id": "gpt-4.1-mini"},
+  {"id": "claude-sonnet-4-6"},
+  {"id": "claude-haiku-4-5-20251001"},
+  {"id": "gemini-2.5-flash"},
+  {"id": "gemini-2.5-pro"},
+  {"id": "llama-3.3-70b", "service": "deep_infra",
+   "model": "meta-llama/Llama-3.3-70B-Instruct-Turbo"},
+  {"id": "qwen3-235b", "service": "deep_infra",
+   "model": "Qwen/Qwen3-235B-A22B-Instruct-2507"}
+]'
+aivis config set judge.model gpt-4.1
+\end{lstlisting}
+Then select the configured engine IDs together:
+\begin{lstlisting}
+aivis configure \
+  --engines gpt-4.1,gpt-4.1-mini,claude-sonnet-4-6,claude-haiku-4-5-20251001,gemini-2.5-flash,gemini-2.5-pro,llama-3.3-70b,qwen3-235b \
+  --samples-per-prompt 1
+aivis config set sampling.max_tokens 8192
+\end{lstlisting}
+The explicit output budget is passed to EDSL; completion reasons and cutoff flags
+are saved with new samples and surfaced in coverage reports.
+Inspect the configuration you just assembled:
+\begin{lstlisting}
+aivis config get engines.api
+aivis config get judge.model
+aivis config get sampling
+\end{lstlisting}
+Check that all eight collection engines are enabled, the extraction judge is
+\texttt{gpt-4.1}, the repetition count is one, and the output budget is 8,192.
+Together with our eight saved questions, this now defines a 64-answer discovery
+collection. The judge will label saved text; it does not add another collection
+model to that count.
+
+The category ``elite MBA'' is expressed in the prompt text and study protocol.
+There is no separate product-category engine that silently generates or validates
+the questions. Choosing a useful library is part of the analyst's work.
+
+\subsection{Review the plan before paid execution}
+Configure your EP credential locally as \texttt{EXPECTED\_PARROT\_API\_KEY}; do
+not place its value in a command transcript or this report. Then inspect:
+\begin{lstlisting}
+aivis doctor
+aivis run --cluster category,use_case --no-extract --dry-run
+\end{lstlisting}
+The discovery dry run lists 64 collection calls and zero framing-extraction work
+because \texttt{--no-extract} is specified. Open-ended competitor discovery is a
+separate paid step with its own \texttt{--estimate}. In the subsequent 192-answer
+measurement, the current extraction method has two first-pass questions per answer plus
+one framing question for each mentioned tracked brand. Those are workload counts,
+not a dollar quote or a spending cap.
+The first pass asks for an ordered list of mentioned schools and for cited domains.
+Membership and position come from the same list. Framing adds a question for each
+mentioned school. The earlier pilot used three questions; the current
+\texttt{ordered-v1} implementation removes its redundant mention question and is
+saved under a new observation version.
+
+For a new company deployment, start with a small end-to-end pilot before releasing
+the full budget. Include a broad prompt, a demanding use case, and a branded
+question. Check that the models finish their answers, that the judge handles your
+brand vocabulary, and that you can retrieve evidence. Keep the pilot separately
+identified so it does not silently change the weighting of the baseline. The HBS
+collection exposed problems only after the full batch; its recovery is documented
+here as a lesson for your first operational deployment.
+
+\texttt{doctor} checks configuration, environment setup, and store integrity.
+Credential presence is not proof that the service will accept it: our initial
+submission failed authentication even though a credential was present. A valid
+updated credential allowed the collection to proceed.
+
+After authorizing the paid plan, execute:
+\begin{lstlisting}
+aivis run --cluster category,use_case --no-extract \
+  --notes "HBS competitor discovery; eight models"
+\end{lstlisting}
+Record the returned run ID as \texttt{DISCOVERY\_RUN}. Discover candidates, review
+them, and apply the saved result without another discovery call:
+\begin{lstlisting}
+aivis competitors discover --run DISCOVERY_RUN \
+  --category 'full-time U.S. MBA' --estimate
+# Paid extraction of names from the saved answers:
+aivis competitors discover --run DISCOVERY_RUN \
+  --category 'full-time U.S. MBA'
+# Paid consolidation of duplicate names and category filtering:
+aivis competitors discover --run DISCOVERY_RUN \
+  --category 'full-time U.S. MBA' --saved --review
+# After inspecting the consolidated names and source evidence:
+aivis competitors discover --run DISCOVERY_RUN \
+  --category 'full-time U.S. MBA' --saved --apply --min-samples 2
+aivis config set sampling.runs_per_prompt 3
+aivis run --cluster category,use_case --dry-run
+aivis doctor
+# Paid measurement, separate from discovery:
+aivis run --cluster category,use_case \
+  --notes "HBS measurement; frozen discovered competitors"
+\end{lstlisting}
+Ordinary \texttt{run} collects and extracts by default. Extraction uses the now
+frozen competitor vocabulary. \texttt{run --sample N} selects prompts; it does
+not set the repetition count. Use \texttt{configure --samples-per-prompt} for that.
+
+\subsection{Read the existing study without running it again}
+The following commands inspect saved artifacts only. From the repository root,
+select the real project and explicit run ID:
+\begin{lstlisting}
+MBA_PROJECT=examples/hbs_mba/broad
+MBA_RUN=2026-09-07T15-35-19Z-a986
+aivis --project "$MBA_PROJECT" report --run "$MBA_RUN" \
+  --view coverage
+aivis --project "$MBA_PROJECT" report --run "$MBA_RUN" \
+  --view metrics --engine gpt-4.1 --cluster use_case \
+  --brand "Harvard Business School"
+aivis --project "$MBA_PROJECT" report --run "$MBA_RUN" \
+  --view evidence --evidence-id sample:0261ae9bdbf3d523 \
+  --excerpt-chars 10000
+\end{lstlisting}
+For the historical answer traced in the next section, switch to the earlier
+pilot's project and run:
+\begin{lstlisting}
+MBA_PROJECT=examples/hbs_mba
+MBA_RUN=2026-09-07T13-16-34Z-62c6
+aivis --project "$MBA_PROJECT" report --run "$MBA_RUN" \
+  --view coverage
+aivis --project "$MBA_PROJECT" report --run "$MBA_RUN" \
+  --view metrics --engine gpt-4o --cluster use_case \
+  --brand "Harvard Business School"
+aivis --project "$MBA_PROJECT" report --run "$MBA_RUN" \
+  --view evidence --evidence-id sample:16119be62658f247 \
+  --excerpt-chars 10000
+\end{lstlisting}
+Global options, including \texttt{--project}, precede the command. JSON is the
+default output; \texttt{aivis --project PATH --human report --run RUN\_ID} renders
+a readable snapshot. The evidence command returns the answer text and structured
+school observations for the worked example in the next section.
+
+\clearpage
+\section{Following one actual answer into the metrics}
+This walkthrough uses a saved answer from the earlier two-model pilot, so its
+IDs and arithmetic remain auditable. It explains the same data path used by the
+expanded study; it is not a new answer from the eight-model run.
+@@WORKED_EXAMPLE@@
+
+\section{Reading the percentages as answers to questions}
+Once observations exist, the arithmetic is local and deterministic. Aivis is
+counting labels over a defined set of saved answers; it is not asking another
+model to invent a score.
+
+@@METRIC_WALKTHROUGH@@
+
+Mention rate answers ``How often did the school appear?'' Recommendation rate
+answers ``How often was it presented as an answer or a top choice?'' Their
+denominator is the selected set of successful answers, including answers where
+HBS is absent. Recommendation given mention asks a narrower question and uses
+only the answers that mention HBS. Aivis exposes that conditional rate in its
+metric views; it is not the recommendation column in this PDF.
+
+Share of voice divides HBS's mentioned-answer count by the corresponding count
+summed across \emph{tracked} schools. Several schools can occur in one answer;
+saying ``HBS'' five times in that answer still contributes one HBS mention. Adding
+a tracked competitor can change share of voice without changing any answer text.
+
+Position is the average order of first appearance among tracked schools in the
+answers where HBS appears. Passing mentions count. It is not the model's explicit
+ranking, a search-result position, or a measure of how many words describe HBS.
+This distinction is visible in our worked answer: an untracked school appears in
+the numbered list, but does not consume a tracked-brand position.
+
+\section{What happened in the earlier pilot, and why it has a supplement}
+Three different completion questions matter:
+\begin{enumerate}
+\item \textbf{Did collection return text?} All 72 planned attempts did. Aivis saved
+them as successful samples. A successful sample can still contain a response that
+stopped at the provider's token limit.
+\item \textbf{Did extraction produce valid labels?} Initially, many judgments
+were missing or inconsistent. We changed the judge and then the extraction
+implementation, retaining the earlier observation versions. The revised method
+uses explicit choice codes and distinguishes answer text from the reference list
+of tracked schools. The package now decodes EP's numeric choices as well as
+textual choices. Version 3 ultimately has 71 valid automated observations.
+\item \textbf{Is every metric ready?} The normal aivis report withholds metrics
+for slices with a missing judgment. It does not assume that an unjudged answer
+omitted HBS. Complete slices can still be examined.
+\end{enumerate}
+The one unresolved answer explicitly shortlisted HBS but included a passing
+``Stanford/Haas'' comparison that repeatedly confused the judge's mention checks.
+For this PDF, Codex reviewed that answer and saved an explicitly attributed
+supplement outside the automated store. The report combines 71 automated
+observations with that one reviewed observation. This is a documented analytical
+addition, not an invisible repair to the canonical CLI results.
+
+Consequently, \texttt{report --view coverage} correctly reports 72 successful
+samples, 71 observation files, one missing observation, and \texttt{directional}
+reportability. This PDF's complete table uses the separately disclosed supplement.
+An ordinary \texttt{aivis report} will not automatically reproduce that table.
+
+\subsection{What is built in, and what we added for this document?}
+\begin{longtable}{p{.43\linewidth}p{.48\linewidth}}
+\toprule Built into aivis & Specific to the HBS report \\\midrule\endhead
+Configure the focal brand and prompts; collect through EDSL/EP; discover competitor candidates with evidence. & Choose MBA scope, review discovered entities, freeze the selection rule, and choose model weights. \\
+Extract observations; preserve judge versions; compute metrics; inspect evidence. & Combine category and use-case prompts into the unbranded reporting group. \\
+Return canonical JSON, readable snapshots, CSV metric exports, and report context. & Apply the attributed one-answer review supplement and write explanatory LaTeX. \\
+Compare matched runs with \texttt{diff}, including current competitive gaps. & Screen gaps within this single baseline using the same stated gap definition. No before/after comparison was run. \\
+\bottomrule
+\end{longtable}
+The PDF is produced by \texttt{examples/hbs\_mba/build\_report.py} using aivis's
+metric functions and the saved evidence. It is a worked reporting layer, not an
+automatic PDF export command in the package. Rebuilding it makes no inference calls.
+
+\subsection{Where the evidence lives}
+The project keeps configuration at \texttt{.aivis/aivis.yaml}, prompts under
+\texttt{.aivis/data/}, and each run under \texttt{.aivis/data/runs/RUN\_ID/}.
+Within a run, \texttt{run.json} records the plan and snapshots;
+\texttt{samples/ENGINE/} holds the original responses; and
+\texttt{observations/v3/ENGINE/} holds the current automated labels.
+The private report directory holds the PDF, the review supplement, an EP cost
+and finish-reason audit, and source hashes. These artifacts remain local and
+ignored by Git for this study.
+
+\section{Using a baseline to decide the next step}
+Read broad results first, then narrow to intent and model, then inspect the
+answers behind an apparent gap. Three answers in a prompt--model cell provide a
+reason to investigate, not a precise population estimate. A competitor can win
+attention in a specific use case while HBS remains highly visible overall.
+
+This collection also teaches an operational lesson. EP recorded a 1,000-token
+output budget, and 24 Claude answers stopped at that limit. Aivis's successful
+sample count alone did not reveal that. Inspecting finish reasons matters before
+treating models with different response lengths as directly comparable. The
+current revision exposes \texttt{sampling.max\_tokens}, passes it to the models,
+and records cutoff flags in collection coverage. The expanded discovery run used
+8,192 tokens and returned all 64 answers with normal completion reasons.
+
+A future collection should use an adequate, explicitly controlled output budget,
+then retain the same prompt library for repeated measurement. Record the changed
+collection method. With two suitable runs, the following commands can inspect
+changes without buying model answers:
+\begin{lstlisting}
+aivis diff --from BASELINE_RUN --to FOLLOWUP_RUN
+aivis diff --from BASELINE_RUN --to FOLLOWUP_RUN --view prompts
+aivis diff --from BASELINE_RUN --to FOLLOWUP_RUN --view gaps
+\end{lstlisting}
+These are templates for a future comparison. The pilot and expanded study use
+different instruments, so their tables do not describe a change over time. Nor would a change
+by itself establish that a particular website edit caused it.
+
+\clearpage
+\section{Handing the work back to the business}
+Your stakeholder should be able to read a short cover memo and then drill into
+the evidence. Lead with the question the study covers, the strongest supported
+pattern, and the next decision. For this assignment, an appropriate message is:
+\begin{quote}
+HBS is prominent across the expanded eight-model MBA panel, but the technology
+product-management prompt deserves investigation: HBS is mentioned in 11 of its
+24 answers and recommended in eight. We should review the evidence supporting
+HBS's technology-career proposition and test related applicant questions.
+All 192 measurement answers have automated observations and no reported token
+cutoffs. A text audit found two missed passing HBS mentions elsewhere in the
+study; we disclose their effect and should validate labels behind any decision.
+\end{quote}
+The qualification belongs in the handoff. A technical failure is a measurement
+issue, not evidence that the brand performed poorly. Keep two work lists:
+\begin{longtable}{p{.45\linewidth}p{.46\linewidth}}
+\toprule Business investigation & Measurement engineering \\\midrule\endhead
+Check the HBS technology-career evidence and the reasons the returned answers give for other schools. & Set and record the output-token budget; inspect provider finish reasons and cutoff counts in collection quality reports. \\
+Review the discovered technology-oriented competitors, including Tepper and Foster. & Audit passing mentions and framing labels; retain provenance for any reviewed observations. \\
+Decide whether additional applicant profiles merit a separate prompt set. & Preserve comparable configurations and define which runs are eligible for recurring comparisons. \\
+\bottomrule
+\end{longtable}
+The package already supports saved configurations, immutable answers, versioned
+observations, and comparisons. It does not yet enforce every operating standard
+you would want for unattended monitoring. Output-budget control and finish-reason
+reporting were added after the earlier pilot and exercised in the eight-model
+discovery and measurement runs. Check what the installed revision supports before deploying a
+recurring job.
+
+\subsection{What to deliver to the next operator}
+Hand over the study brief and prompt rationale, the exact code revision used, the
+configuration and alias vocabulary, run IDs, raw saved responses, observation
+versions, the EP receipt, and the report-generation command. Include the reason
+for any exception, such as the earlier pilot's one-answer review supplement or
+the expanded study's two known automatic label misses. The next
+operator should be able to rebuild the report without making a model call.
+
+For a company rollout, agree who owns prompt changes, who reviews disputed labels,
+and who authorizes additional collections. Choose a cadence based on the business
+decision; collecting every day is not useful simply because it is easy to automate.
+Save each collection separately and compare like with like. If you change the
+instrument, explain the new baseline before presenting a performance delta.
+
+The expanded study resolves the earlier pilot's output cutoffs and incomplete
+automatic extraction. It also shows why complete coverage alone is insufficient:
+the two missed mentions survive schema validation. Before recurring monitoring,
+agree on a label-audit procedure and a fixed measurement design. The next operator
+can then distinguish a real change in the saved answers from a change in the
+instrument or an extraction error.

@@ -30,7 +30,8 @@ def discovery(engines=None) -> dict:
         "engines": [
             {
                 "id": item.id,
-                "provider": inference_service(item.id),
+                "provider": item.service or inference_service(item.model or item.id),
+                "model": item.model or item.id,
                 "enabled": item.enabled,
                 "aliases": [f"{inference_service(item.id)}/{item.id}"]
                 if inference_service(item.id)

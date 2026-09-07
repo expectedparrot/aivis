@@ -20,8 +20,10 @@ class Brand(StrictModel):
 
 
 class APIEngine(StrictModel):
-    id: str
+    id: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
     enabled: bool = True
+    model: str | None = None
+    service: str | None = None
 
 
 class BrowserEngine(APIEngine):
@@ -49,6 +51,7 @@ class Engines(StrictModel):
 class Sampling(StrictModel):
     runs_per_prompt: int = Field(default=3, ge=1)
     temperature: float | None = None
+    max_tokens: int | None = Field(default=None, ge=1)
 
 
 class Judge(StrictModel):
@@ -94,6 +97,12 @@ class Config(StrictModel):
         names = [b.name.casefold() for b in self.tracked_brands]
         if len(names) != len(set(names)):
             raise ValueError("brand and competitor names must be unique")
+        engine_ids = [e.id for e in self.engines.api]
+        if len(engine_ids) != len(set(engine_ids)):
+            raise ValueError("API engine IDs must be unique")
+        models = [e.model or e.id for e in self.engines.api]
+        if len(models) != len(set(models)):
+            raise ValueError("API model names must be unique within a panel")
         return self
 
     @property

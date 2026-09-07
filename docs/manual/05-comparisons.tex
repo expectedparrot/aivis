@@ -1,0 +1,120 @@
+\chapter{Compare runs and choose what to investigate}
+\section{Select the baseline and target}
+\begin{lstlisting}
+aivis diff
+aivis --human diff
+aivis diff --from BEFORE_RUN_ID --to AFTER_RUN_ID
+aivis diff --from BEFORE_RUN_ID --to last
+\end{lstlisting}
+The default compares the two newest complete collection runs. When \code{--from}
+is omitted, the baseline is the complete run preceding the selected target. The
+explicit \code{last} selector may select a partial run; \code{last-complete} does
+not promise complete extraction. A diff needs two distinct runs. Date-only selectors
+are not supported.
+
+\section{Understand the matched cohort}
+The comparison begins with shared prompt, engine, and repetition-index slots.
+Saved prompt text and cluster must agree. Collection must have succeeded on both
+sides for a slot to enter the metric cohort. This means dropping an engine, adding
+questions, or collecting extra repetitions cannot change the weighting on only
+one side of the comparison.
+
+For example, suppose the baseline includes Model A and Model B but the target
+contains only Model A. The diff compares Model A on both sides and reports Model B's
+exclusion. A raw comparison of the two whole-run aggregates could instead confuse
+the change in engine mix with a change in model answers.
+
+Repetition indices are deterministic sampling slots. They do not identify one
+answer continuing through time. A change in a prompt-level rate describes two
+sets of independently generated answers, not an individual answer that ``switched.''
+The percentages in a diff can differ from standalone reports because the cohorts
+can differ.
+
+\section{Read comparability before deltas}
+\begin{longtable}{p{.21\textwidth}p{.69\textwidth}}
+\toprule Status & Interpretation \\\midrule\endhead
+\code{comparable} & The selected matched cohort has compatible verified methods and no listed qualifications. Small-sample limits still apply. \\
+\code{directional} & Matching is possible, but plan differences, failures, incomplete judgment, or equivalent-method version-label changes require qualification. \\
+\code{incompatible} & There are matched samples, but method or configuration differences suppress deltas. Before/after values can still be inspected. \\
+\code{no_overlap} & No shared successful cohort is available. Metric-change tables are empty; current-run gaps may still be available. \\
+\bottomrule
+\end{longtable}
+
+Changed judge methods, tracked brands or aliases, collection temperature settings,
+collection caching, or inference mode block deltas. Missing historical prompt
+snapshots or verified extraction metadata also prevent a trusted comparison.
+Reclassified prompts are excluded. Different numerical judge-version labels are
+allowed with qualification if the method fingerprints are identical.
+
+If judgment is missing for a matched sample, the affected slice's values and
+deltas are withheld. The tool does not quietly drop the unknown judgment and then
+label the remaining estimate complete. Other fully judged slices can remain useful.
+
+\section{Find changes at the right level}
+\begin{lstlisting}
+aivis diff --view metrics --brand Northstar
+aivis diff --view metrics --engine gpt-4o --cluster category
+aivis diff --view prompts --limit 10
+aivis diff --view coverage
+\end{lstlisting}
+Metric changes include mention rate, recommendation rate, and share of voice,
+overall, by engine, and by cluster. A delta is the canonical rounded after-rate
+minus the canonical rounded before-rate, in percentage points. A change from
+40\% to 50\% is $+10$ percentage points; it is not reported as a 10\% relative gain.
+
+The default summary shows up to five of the largest metric changes, five prompt
+changes, and five current competitive gaps. Full views are paginated. Prompt rows
+focus on the target run's focal brand, include both mention and recommendation
+rates, and provide sample evidence IDs. Read the prompt text before inferring what
+the movement means for the customer intent.
+
+\section{Identify competitive gaps}
+\begin{lstlisting}
+aivis diff --view gaps --min-gap-samples 2
+aivis diff --view gaps --engine gpt-4o --cluster category
+\end{lstlisting}
+A gap answer recommends a tracked competitor while the focal brand is absent or
+negatively framed. A neutral focal-brand mention does not qualify, even if the
+competitor is recommended. The default requires at least two qualifying answers
+within a prompt/engine/competitor group.
+
+Rows report qualifying gap answers over successful collection samples, focal-brand
+mentions and recommendations, competitor recommendations, and evidence IDs.
+Any missing judgment withholds that prompt/engine group's gaps. Rows rank by gap
+percentage, then gap count, with deterministic ties. A 2/2 row can rank ahead of
+a 20/30 row; inspect both the denominator and the small-sample flag.
+
+Gaps describe the \emph{current run}, including new prompts outside the matched
+comparison cohort. This makes them useful even when the baseline cannot support
+a delta, but also means their denominator can differ from the diff's matched
+sample count. Collection failures still limit what the successful answers represent.
+
+\section{Inspect the supporting answers}
+\begin{lstlisting}
+aivis diff --from BEFORE_RUN_ID --to AFTER_RUN_ID \
+  --view evidence --evidence-id sample:SAMPLE_ID
+\end{lstlisting}
+Evidence records include exact excerpts, labels, the run and judge version, and a
+retrieval command that pins the project, both runs, and both observation versions.
+Use that command if later re-extraction could otherwise change the selected labels.
+You can also select versions explicitly:
+\begin{lstlisting}
+aivis diff --from BEFORE_RUN_ID --to AFTER_RUN_ID \
+  --from-judge-version 1 --to-judge-version 1
+\end{lstlisting}
+Up to three evidence IDs appear in an individual prompt or gap row. Fetch additional
+records with \code{--view evidence}, \code{--prompt-id}, \code{--engine}, and
+pagination. Evidence is explanatory material; the stored observations remain the
+source of the reported numerical values.
+
+\section{Turn the finding into an investigation}
+For a selected gap, first read several answers. Record whether the focal brand
+is absent, criticized, or discussed differently from the competitor. Check whether
+the question accurately describes a service Northstar offers. Compare other engines
+and nearby intents before calling the pattern broad.
+
+Then choose a follow-up: revise an ambiguous prompt, investigate factual claims
+in the answers, examine how the brand's offering is described, or collect more
+repetitions under an approved budget. If you change the instrument, retain an
+unchanged reference set for later comparisons. Aivis identifies patterns worth
+examining; it does not establish which intervention will improve them.

@@ -469,15 +469,6 @@ For each sample with `status='ok'`, build scenarios containing `response`, the t
 ```python
 brands_display = [b.render() for b in tracked_brands]   # "Upwork (aka Upwork.com)"
 
-q_mentioned = QuestionCheckBox(
-    question_name="mentioned",
-    question_text=(
-        "Which of these brands are mentioned anywhere in the response below, "
-        "including via their aliases?\n\nRESPONSE:\n{{ scenario.response }}"
-    ),
-    question_options=brands_display + ["None of these"],
-)
-
 q_order = QuestionList(
     question_name="mention_order",
     question_text=(
@@ -510,7 +501,7 @@ q_domains = QuestionList(
 
 ```
 
-Judge runs on `judge.model` with `cache=True`. Pipeline: first pass (mentioned + order + domains) over all ok samples; second pass (framing) only over (sample, brand) pairs where the brand was mentioned. Brands not mentioned get a `brands` entry with `mentioned=false, framing='not_mentioned'`. Results for one sample are assembled into a single `SampleObservations` record and written as one file (§6.3).
+Judge runs on `judge.model` with `cache=True`. Current `ordered-v1` pipeline: first pass (ordered mentioned brands + domains) over all ok samples; membership and first position are derived from the same list; second pass (framing) only over (sample, brand) pairs where the brand was mentioned. Brands not mentioned get a `brands` entry with `mentioned=false, framing='not_mentioned'`. Results for one sample are assembled into a single `SampleObservations` record and written as one file (§6.3).
 
 ### 8.2 Post-processing
 
@@ -583,11 +574,45 @@ Trend view: one row per run — SOV, mention rate, recommendation rate, presence
 
 ```
 aivis diff                              # last two complete runs
-aivis diff --from RUN_OR_DATE --to RUN_OR_DATE
+aivis diff --from RUN_ID --to last       # explicit partial target is supported
+aivis diff --view metrics --engine gpt-4o --cluster category
+aivis diff --view prompts --limit 20
+aivis diff --view gaps --min-gap-samples 2
+aivis diff --view evidence --evidence-id sample:SAMPLE_ID
 
 ```
 
-Shows metric deltas (SOV, mention rate, recommendation rate, sentiment mix) overall, per cluster, and per engine; brands gaining/losing share; domains entering/leaving the citation leaderboard; prompts whose focal-brand outcome flipped (mentioned→not, recommended→neutral, etc.), listed explicitly — these are the actionable units. This is the *semantic* diff; users can additionally `git diff` the run directories for the raw record-level view, and the README should show both side by side.
+Implemented: SOV, mention-rate, and recommendation-rate deltas overall, per cluster,
+and per engine, plus prompt-level focal-brand rate changes and current competitive
+gaps. `--from` and `--to` accept run IDs or the shared `last`/`last-complete` selectors;
+date selectors are not implemented. The default target is `last-complete`, and an
+omitted baseline selects the preceding complete collection run.
+
+The comparison cohort contains shared `(prompt_id, engine, sample_index)` units with
+identical saved prompt text/cluster and successful collection in both runs. Missing
+judgment withholds affected metric values. Delta = canonical rounded after rate minus
+before rate, in percentage points. Changed measurement methods, brand sets/aliases,
+or collection temperature/cache/inference mode suppress deltas. Missing historical
+prompt snapshots or verified extraction metadata are explicit limitations. Changed
+version labels with equal method hashes are qualified but do not suppress deltas.
+
+Gaps use the current run's successful samples, including new prompts. A gap answer
+recommends a competitor while the focal brand is absent or negative. Group by prompt,
+engine, and competitor; require two gap answers by default, and withhold groups with
+missing judgment. Rank by gap percentage, then gap count, with deterministic ties.
+Counts, denominators, small-sample flags, and up to three evidence IDs accompany rows.
+
+Views: `summary`, `metrics`, `prompts`, `gaps`, `evidence`, `coverage`, `methodology`.
+Pagination and output-size limits match the bounded inspection pattern. Evidence
+retrieval commands pin project, run IDs, and observation versions. `--from-judge-version`
+and `--to-judge-version` select older methods after re-extraction. Incompatible/no-overlap
+comparisons return qualified data with exit `0`; invalid inputs/store data exit `1`.
+These are descriptive comparisons of independent answer draws, not individual-answer
+transitions, significance tests, or causal estimates.
+
+Future extensions: sentiment deltas, citation-leaderboard changes, date selectors,
+multi-run trends, and threshold alerting. Raw store changes remain inspectable with
+`git diff`; semantic comparisons are computed from saved measurement records.
 
 ### 9.7 Exit codes and alerting
 

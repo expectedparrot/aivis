@@ -6,7 +6,7 @@ from typing import Any
 from rich.console import Console
 
 from ..config import APIEngine, Config
-from ..edsl_support import make_model
+from ..edsl_support import finish_reasons, make_model
 from ..models import Counts, Prompt, Sample
 from ..store import Store
 from ..util import normalize_response, sample_id, utc_now
@@ -46,7 +46,14 @@ class EDSLCollector:
                 for i in range(n_samples)
             ]
         )
-        models = ModelList([make_model(Model, item.id) for item in engines])
+        parameters = {}
+        if self.config.sampling.max_tokens is not None:
+            parameters["max_tokens"] = self.config.sampling.max_tokens
+        models = ModelList([
+            make_model(Model, item.model or item.id, service=item.service, **parameters)
+            for item in engines
+        ])
+        engine_ids = {item.model or item.id: item.id for item in engines}
         question = QuestionFreeText(question_name="response", question_text="{{ scenario.prompt }}")
         expected = {
             (p.prompt_id, e.id, i) for p in prompts for e in engines for i in range(n_samples)
@@ -54,7 +61,12 @@ class EDSLCollector:
         seen: set[tuple[str, str, int]] = set()
         counts: Counter[str] = Counter()
         try:
-            run_options = {"cache": self.config.collection.api_cache}
+            run_options = {
+                "cache": self.config.collection.api_cache,
+                "fresh": not self.config.collection.api_cache,
+                "disable_remote_cache": not self.config.collection.api_cache,
+                "remote_inference_results_visibility": "private",
+            }
             if self.config.collection.remote:
                 run_options["offload_execution"] = True
             else:
@@ -69,6 +81,7 @@ class EDSLCollector:
         for row in rows:
             pid = self._value(row, "scenario.prompt_id", "prompt_id")
             engine = self._value(row, "model.model", "model")
+            engine = engine_ids.get(engine, engine)
             index = int(self._value(row, "scenario.sample_index", "sample_index") or 0)
             key = (pid, engine, index)
             if key not in expected:
@@ -77,6 +90,10 @@ class EDSLCollector:
             response = self._value(row, "answer.response", "response")
             error = self._value(row, "error.response", "error")
             status = "ok" if response is not None and not error else "error"
+            reasons = finish_reasons(self._value(
+                row, "raw_model_response.response_raw_model_response",
+                "response_raw_model_response",
+            ))
             sample = Sample(
                 sample_id=sample_id(run_id, pid, engine, index),
                 run_id=run_id,
@@ -88,6 +105,8 @@ class EDSLCollector:
                 status=status,
                 response_text=normalize_response(str(response)) if status == "ok" else None,
                 error=str(error) if error else None,
+                finish_reasons=reasons,
+                output_truncated=bool({"max_tokens", "length", "MAX_TOKENS"} & set(reasons)),
             )
             store.write_sample(sample)
             counts[status] += 1

@@ -5,3 +5,4 @@ __pycache__/
 *.py[cod]
 examples/*/.aivis/
 examples/*/report-context.json
+docs/manual/build/

@@ -1,0 +1,109 @@
+\chapter{Plan and collect answers}
+\section{Count the work before running it}
+Let $P$ be the number of selected prompts, $E$ the number of selected engines,
+and $R$ the number of repetitions. The planned collection count is
+\[
+  N_{\mathrm{collect}} = P E R.
+\]
+Four prompts, two engines, and three repetitions plan 24 answer attempts.
+Six prompts, two engines, and five repetitions plan 60. These are counts of work,
+not dollar quotes: token lengths, provider prices, failures, and cache behavior
+affect actual charges.
+
+The judge has two first-pass questions per successful sample: an ordered list of
+mentioned tracked brands, and cited domains. A framing question follows for each
+brand identified as mentioned. If $N$ samples succeed and $B$ brands are tracked,
+the question-call count before cache savings and retries lies between $2N$ and
+$(2+B)N$. Collection and extraction are separate work. The ordered list determines
+both membership and first position, avoiding contradictory independent mention
+questions. This implementation is fingerprinted as \code{ordered-v1}; older
+three-question methods require a new observation version when re-extracted.
+
+\begin{lstlisting}
+aivis run --dry-run
+aivis doctor
+\end{lstlisting}
+Read \code{collection_calls}, \code{judge_first_pass_calls}, and the framing bounds.
+\code{run --no-extract --dry-run} reports zero judge work. The estimate is a plan;
+it is not an execution receipt or an enforced spending cap.
+
+\section{Prepare authentication without exposing credentials}
+New projects use EDSL remote inference through Expected Parrot.
+
+The credential is named \code{EXPECTED_PARROT_API_KEY}. Supply it through your
+normal environment or secret-management workflow. Do not put a credential value in a command transcript,
+configuration example, report, or Git commit. The repository ignores \code{.env}.
+
+The CLI searches upward from the working directory for a local \code{.env} file.
+This search is based on the working directory, not solely the \code{--project}
+argument; running from the intended study directory avoids ambiguity.
+
+If you intentionally use direct provider inference, set
+\code{aivis config set collection.remote false} and configure the corresponding
+provider credentials. The supported preflight checks use names such as
+\code{OPENAI_API_KEY}, \code{ANTHROPIC_API_KEY}, and \code{GOOGLE_API_KEY}.
+No credential values are needed to build this manual's synthetic example.
+
+\code{doctor} checks configuration, the EDSL installation, the applicable
+authentication-presence path, and store integrity. Passing it is not a live test
+of every model's availability, account balance, or provider authorization. Run it
+before paid work, and obtain approval for the planned scope when authority is not
+already explicit.
+
+\section{Collect the approved plan}
+After reviewing the plan and obtaining any required budget approval:
+\begin{lstlisting}
+aivis run --notes "Northstar baseline; fixed prompt library"
+\end{lstlisting}
+The command collects answers and then extracts observations by default. It returns
+a run ID, collection status, counts, and extraction status. Record the ID: an explicit
+ID is more reliable than \code{last} when a later run may be created before analysis.
+
+To collect only a subset, apply the same filters to preflight and execution:
+\begin{lstlisting}
+aivis run --cluster category --engines gpt-4o --dry-run
+# After approval for that filtered plan:
+aivis run --cluster category --engines gpt-4o
+\end{lstlisting}
+\code{--sample N} randomly selects up to $N$ active prompts. It does not set the
+number of repetitions. It also has no exposed seed or saved-plan execution flag;
+two invocations can select different questions. For a stable recurring instrument,
+prefer a fixed library and explicit cluster filters.
+
+\section{Separate collection from extraction when useful}
+\begin{lstlisting}
+# These commands may incur inference charges.
+aivis run --no-extract
+aivis extract --run RUN_ID --estimate
+aivis extract --run RUN_ID
+\end{lstlisting}
+The estimate counts only successful samples missing observations at the selected
+judge version. It lets you review the remaining work separately. A collection can
+be complete while extraction is skipped or failed; the collection status alone
+does not establish that a report is ready.
+
+Collection caching defaults off because repeated fresh answers are the data.
+Judge caching defaults on because re-reading the same material should avoid
+unnecessary repeat work when a valid cache entry exists. Changing these choices
+changes the interpretation of the instrument. The comparison command flags a
+change in the collection cache setting.
+
+\section{Settings that are not execution controls yet}
+The output budget is an implemented control in the current revision:
+\begin{lstlisting}
+aivis config set sampling.max_tokens 8192
+\end{lstlisting}
+The collector passes it to EDSL and records provider finish reasons when available.
+Coverage includes output-cutoff and unknown-finish-reason counts. Older samples
+lacking completion metadata are not proof that their answers ended normally.
+
+The configuration schema includes \code{sampling.temperature} and collection
+timeout, concurrency, and retry fields. The current collector does not wire those
+fields into its EDSL execution call. Do not rely on them to enforce a temperature,
+timeout, throughput limit, or retry policy. A difference in declared temperature
+still blocks a comparable diff conservatively. Automatic threshold alerting is
+also not implemented. Use command discovery and the current implementation when
+planning an operational guarantee.
+
+\decision{Inspect both collection and extraction status before treating a successful
+shell exit or a saved run directory as evidence of a complete measurement.}

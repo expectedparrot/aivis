@@ -1,0 +1,115 @@
+\documentclass[11pt,oneside]{book}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb,booktabs,longtable,array}
+\usepackage{microtype,graphicx,xcolor,listings}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\usepackage[hidelinks]{hyperref}
+\usepackage{xurl}
+\hypersetup{pdftitle={When Your Brand Appears: A Practical Manual for Aivis},
+  pdfauthor={Aivis project},pdfsubject={Using aivis with an offline worked example}}
+\input{build/version.tex}
+\setcounter{tocdepth}{1}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{.55em}
+\setlength{\emergencystretch}{3em}
+\definecolor{InkBlue}{HTML}{184C73}
+\definecolor{InkGreen}{HTML}{25664D}
+\definecolor{InkGray}{HTML}{58636B}
+\lstdefinestyle{aivisshell}{
+  language=bash,basicstyle=\ttfamily\footnotesize,
+  keywordstyle=\color{InkBlue}\bfseries,
+  stringstyle=\color{InkGreen},commentstyle=\color{InkGray}\itshape,
+  morekeywords={aivis,python,uv,git,make},
+  breaklines=true,breakatwhitespace=true,columns=fullflexible,
+  keepspaces=true,frame=single,rulecolor=\color{black!18},
+  backgroundcolor=\color{black!3},showstringspaces=false
+}
+\lstset{style=aivisshell}
+\input{aivis-listings.tex}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\decision}[1]{\begin{quote}\textbf{Before continuing.} #1\end{quote}}
+\title{When Your Brand Appears\\[.4em]\large A Practical Manual for Aivis}
+\author{Aivis project}
+\date{First working edition --- September 2026\\Aivis \AivisVersion}
+\begin{document}
+\frontmatter
+\hypersetup{pageanchor=false}
+\maketitle
+\clearpage
+\hypersetup{pageanchor=true}
+\chapter*{How to use this manual}
+This manual follows one measurement project: a fictional freelance marketplace,
+Northstar, wants to understand when AI answers mention or recommend it, how those
+answers compare with two fictional competitors, and which customer questions
+deserve closer investigation. The same workflow applies to other brands and
+categories once the prompt library and competitor set are changed thoughtfully.
+
+Chapters 1--3 take you from a measurement question to a planned collection.
+Chapters 4--6 explain reports, comparisons, and recovery. Chapter 7 contains an
+executable teaching example; the appendices provide command and troubleshooting
+references. Read the measurement definitions before interpreting a percentage.
+
+\textbf{All numerical results in the worked example are synthetic.} Northstar,
+TaskHarbor, ExpertLane, and the example's model IDs are fictional teaching labels.
+Answers and judgments are authored fixtures, not responses from people or models.
+The reporting and comparison commands are real: the book's tables come from their
+outputs. No claim about actual brands or model performance follows from this example.
+
+The edition describes the working checkout, including \code{diff} and extraction
+recovery. Several revisions share version \AivisVersion; a version string alone
+does not establish which commands an installation supports. Use \code{aivis guide},
+\code{aivis capabilities}, and command \code{--help} as the operational reference.
+The build manifest records source hashes for this particular example.
+
+\section*{Build or inspect the example}
+From the repository root, with Python dependencies and a TeX installation available:
+\begin{lstlisting}
+make -C docs/manual
+make -C docs/manual example
+\end{lstlisting}
+The first command builds \code{docs/manual/build/aivis-manual.pdf}; the second
+generates only the example and numerical inputs. Builds disable TeX shell escape
+and make no model calls. Each creates a fresh fixture project and records its
+location in \code{build/build-manifest.json}. The source README lists prerequisites.
+
+Command listings use \code{RUN_ID}, \code{PROMPT_ID}, \code{SAMPLE_ID}, and similar
+uppercase words as placeholders. Replace them with IDs returned by the tool.
+Commands containing live \code{run} or \code{extract} are instructions for a real
+project, not commands executed to build this book. Obtain budget approval before
+using them when that authority has not already been granted.
+\begingroup
+\setlength{\parskip}{0pt}
+\tableofcontents
+\endgroup
+\mainmatter
+\input{01-measurement.tex}
+\input{02-project.tex}
+\input{03-collection.tex}
+\input{04-reports.tex}
+\input{05-comparisons.tex}
+\input{06-recovery.tex}
+\input{07-worked-example.tex}
+\appendix
+\input{08-reference.tex}
+\input{09-troubleshooting.tex}
+\backmatter
+\chapter*{Sources and maintenance}
+This manual is based on the repository's command discovery output and the
+implementations in \code{src/aivis/}, especially collection, extraction, metrics,
+reporting, comparison, and storage. \code{SPEC.md} also describes future work;
+its roadmap is not a list of currently executable commands.
+
+The organization was inspired by the Green project's worked LaTeX manual:
+begin with a decision, explain the instrument, execute a transparent example,
+and return to the decision with evidence. The prose and fixture study here are
+written for aivis. For source and updates, see
+\url{https://github.com/expectedparrot/aivis}.
+
+When updating the book, rebuild the fixture and PDF, inspect changed tables and
+command outputs, and check the installed command vocabulary again. Preserve the
+distinction between authored teaching data and empirical observations.
+\end{document}

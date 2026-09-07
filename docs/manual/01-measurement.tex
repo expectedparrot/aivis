@@ -1,0 +1,69 @@
+\chapter{Begin with a measurement question}
+\section{What Northstar wants to learn}
+Northstar's team wants to know whether people asking for freelance help encounter
+its brand in AI answers. Its initial question is specific: \emph{Across a fixed
+library of customer questions and a specified set of API models, how often do
+answers mention or recommend Northstar, and how do those outcomes change between
+collections?} TaskHarbor and ExpertLane are tracked as competitors.
+
+The first useful output is a baseline. A second collection supports a comparison.
+Prompt-level evidence then helps the team choose questions to investigate: perhaps
+Northstar is absent from developer-hiring answers but frequently recommended for
+recurring design work. Such a pattern suggests an investigation; it does not identify
+why the model produced those answers or which marketing change would alter them.
+
+\section{What the tool measures}
+Aivis administers your prompt library to configured API models, stores each answer,
+and uses a separate judge to extract brand observations. It can then report metrics,
+retrieve evidence, compare runs, and export records. A response can mention multiple
+tracked brands. Mentioning a brand and recommending it are distinct outcomes.
+
+\begin{longtable}{p{.20\textwidth}p{.70\textwidth}}
+\toprule Term & Meaning in this workflow \\\midrule\endhead
+Prompt & A saved question, identified by a stable ID derived from normalized text. \\
+Cluster & The prompt's intent group, such as category or comparison. \\
+Engine & A configured API model identifier. \\
+Sample & One answer attempt for a prompt, engine, and repetition index in a run. \\
+Run & A planned collection, with configuration and selected-prompt snapshots. \\
+Observation & A judge's brand labels and extracted domains for one successful sample. \\
+Judge version & A numbered extraction method whose observations coexist with other versions. \\
+Evidence ID & A retrievable reference to an answer, usually \code{sample:SAMPLE_ID}. \\
+\bottomrule
+\end{longtable}
+
+The present collector measures API answers. Consumer products can add browsing,
+personalization, memory, location, and product-specific instructions. A result from
+an API model is not a measurement of every user's experience in a consumer app.
+Browser collection is not implemented in this edition.
+
+\section{Define the population of questions}
+The prompt library is your measurement instrument. A collection of questions that
+all name Northstar will measure responses about Northstar; it will not estimate
+how often the brand appears spontaneously in category recommendations. A collection
+dominated by one easy use case can make an aggregate look stronger without any
+underlying answer behavior changing.
+
+Choose a manageable set of real customer intents, write natural questions, and
+document why each is included. Keep category, branded, comparison, and use-case
+questions distinguishable in reports. Aivis does not supply search-volume weights
+or validate that your library represents all customer queries. Every sample in a
+selected slice contributes equally to the relevant sample denominator.
+
+Repetitions reveal that answers can vary even when the question is unchanged.
+They do not turn an unrepresentative library into a representative one. Choose
+the number of prompts and repetitions together: more repetitions examine variation
+within a question; more distinct prompts broaden the instrument.
+
+\section{Write down the interpretation before collecting}
+For the first Northstar study, the team records its focal brand, competitor names
+and aliases, prompt selection rationale, engines, repetition count, judge method,
+and planned collection dates. It commits to examining cluster and engine slices
+before drawing conclusions from the aggregate.
+
+This record also distinguishes a descriptive question from a causal one. Aivis can
+show that recommendation rates changed between two runs. It cannot, by itself,
+attribute that change to a website edit, advertising campaign, or a model update.
+
+\decision{State which answers the study covers, what a brand mention means,
+and which decisions the results will inform. Keep the question narrower than
+``How visible are we everywhere in AI?''}

@@ -1,0 +1,114 @@
+\chapter{Create the project and prompt library}
+\section{Install the revision you intend to use}
+Aivis requires Python 3.11 or newer. From a checkout of the repository, install that
+checkout into a tool environment:
+\begin{lstlisting}
+uv tool install --python 3.11 .
+aivis version
+aivis capabilities
+aivis guide
+aivis --help
+\end{lstlisting}
+Alternatively, the repository README documents installation directly from its Git
+URL. That installs the selected remote revision, which may differ from a working
+checkout. Dependency installation can require network access. The commands above
+do not request model inference.
+
+In an existing development environment with dependencies installed, you can run
+the source directly from the repository root:
+\begin{lstlisting}
+PYTHONPATH=src python -m aivis.cli --help
+\end{lstlisting}
+
+\section{Choose a project directory}
+Use a dedicated directory for a measurement project. The following creates a
+Northstar project with two competitors and then explicitly selects it:
+\begin{lstlisting}
+mkdir northstar-study
+cd northstar-study
+git init
+aivis init --brand Northstar \
+  --competitors TaskHarbor,ExpertLane --no-generate
+aivis --project . capabilities
+\end{lstlisting}
+The project lives in \code{.aivis/}. Discovery walks upward from the current
+directory; a global \code{--project PATH} selects another location. Put global
+options before the command: \code{aivis --human report}, not
+\code{aivis report --human}.
+
+Initialization creates a configuration and an empty prompt library. In this edition,
+automatic prompt generation is not implemented; use explicit prompts or CSV import.
+Avoid \code{init --force} as a routine reset: it can replace configuration while
+existing measurement records remain in the directory.
+
+\section{Build a small, balanced library}
+The built-in clusters are \code{branded}, \code{category}, \code{comparison}, and
+\code{use_case}. A custom cluster must be written as \code{custom:NAME}, with a
+nonempty name. Clusters classify prompts; they do not change the model's answer
+instructions by themselves.
+
+\begin{lstlisting}
+aivis prompts add \
+  "Where can I hire a freelance developer?" \
+  --cluster category
+aivis prompts add \
+  "Is Northstar suitable for a one-off project?" \
+  --cluster branded
+aivis prompts add \
+  "How does Northstar compare with TaskHarbor?" \
+  --cluster comparison
+aivis prompts add \
+  "Where can I find help with recurring design work?" \
+  --cluster use_case
+aivis prompts list
+\end{lstlisting}
+
+For a larger library, create a CSV with \code{text} and \code{cluster} headers.
+Quote fields that contain commas. This short example is a file's contents, not a
+shell command:
+\begin{lstlisting}[language={}]
+text,cluster
+Where can I hire a freelance developer?,category
+How does Northstar compare with TaskHarbor?,comparison
+"Who can help with design, writing, and editing?",use_case
+\end{lstlisting}
+\begin{lstlisting}
+aivis prompts import prompts.csv
+aivis prompts list --cluster category
+aivis prompts export --format json > prompt-library.json
+\end{lstlisting}
+
+The library normalizes whitespace and deduplicates by prompt ID. Retire a prompt
+with \code{aivis prompts rm PROMPT_ID}; this is a soft retirement, not deletion
+of historical answers. \code{prompts list --all} includes retired entries.
+Adding a retired question again reactivates it and can change its cluster.
+New runs preserve the selected prompts' historical text and clusters in their
+snapshots, so later library edits do not rewrite those reports.
+
+\section{Select engines and repetitions together}
+Use the IDs returned by \code{capabilities}. It reports configured engines and
+recognized provider-prefixed aliases, but its availability field is
+\code{not_checked}; offline discovery does not establish live model access.
+
+\begin{lstlisting}
+aivis configure --engines gpt-4o,claude-sonnet-4-6 \
+  --samples-per-prompt 3
+aivis config get sampling.runs_per_prompt
+aivis config get judge.model
+\end{lstlisting}
+
+\code{configure} enables the selected configured API engines and disables the
+other configured API engines in one validated update. \code{run --engines} narrows
+the already enabled set; it does not enable an engine that configuration disabled.
+
+For a brand alias, use a configuration path rather than adding a duplicate brand:
+\begin{lstlisting}
+aivis config set brand.aliases '["Northstar Marketplace"]'
+\end{lstlisting}
+Competitors can be added or removed with \code{config competitors add NAME} and
+\code{config competitors rm NAME}. If judgment already exists, a change in brands
+or aliases requires a new extraction version before judging under the changed
+method. Decide the initial vocabulary carefully.
+
+\decision{Review the saved prompts and configured engine IDs. The dry run in the
+next chapter should reflect exactly the questions and repetitions you intend to buy.}
