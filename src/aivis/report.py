@@ -27,6 +27,9 @@ def snapshot_data(
     run = store.load_run(run_id)
     config = Config.model_validate(run.config_snapshot)
     context = build_report_context(store, run_id, config)
+    extraction = context["methodology"]["extraction"]
+    if extraction:
+        config = Config.model_validate(extraction["config_snapshot"])
     samples = list(store.iter_samples(run_id, engines))
     observations = store.load_observations(run_id, engines=engines)
     brands = []
@@ -62,6 +65,8 @@ def render_snapshot(
     store: Store, run_id: str, config: Config, console: Console, engines: list[str] | None = None
 ) -> dict:
     data = snapshot_data(store, run_id, config, engines)
+    # The report's first brand is the focal brand saved with its measurement method.
+    focal_brand = data["brands"][0]["brand"]
     run = data["run"]
     console.print(f"Run {run_id}  {run['status']}  {run['counts']}")
     console.print(
@@ -77,7 +82,7 @@ def render_snapshot(
     table.add_column("Recommend %", justify="right")
     table.add_column("Avg position", justify="right")
     for row in data["brands"]:
-        style = "bold cyan" if row["brand"] == config.brand.name else None
+        style = "bold cyan" if row["brand"] == focal_brand else None
         table.add_row(
             row["brand"],
             *(
@@ -87,7 +92,7 @@ def render_snapshot(
             style=style,
         )
     console.print(table)
-    sentiment = Table(title=f"Sentiment mix: {config.brand.name}")
+    sentiment = Table(title=f"Sentiment mix: {focal_brand}")
     sentiment.add_column("Framing")
     sentiment.add_column("%", justify="right")
     for name, metric in data["sentiment"].items():

@@ -48,7 +48,7 @@ doctor` validates the corresponding authentication path.
 
 API models are not consumer products: they may lack browsing, memory, personalization, and product-specific system instructions. Treat results as a proxy trend line, not a replica of a user's ChatGPT, Claude, or Gemini session.
 
-Collection caching defaults off because repeated fresh answers are the data. Judge caching defaults on because deterministic re-reading should not be paid for twice. Collection calls equal prompts × engines × samples. Judge work is one first pass per successful sample plus framing only for brands found in that sample; `aivis extract --estimate` reports bounds.
+Collection caching defaults off because repeated fresh answers are the data. Judge caching defaults on because deterministic re-reading should not be paid for twice. Collection calls equal prompts × engines × samples. Judge work is three first-pass questions per successful sample plus one framing question per mentioned brand; `aivis extract --estimate` reports question-call bounds before cache savings and retries. `run --no-extract --dry-run` reports zero judge work.
 
 Browser engines are a v3 milestone and remain disabled. Automated Google querying may violate Google's Terms of Service; aivis will not solve CAPTCHAs or evade bot detection.
 
@@ -60,7 +60,41 @@ The flat-file design targets roughly 1,800 samples per weekly run for two years.
 0 8 * * 1 cd /srv/visibility && aivis run && git add .aivis/data && git commit -m "aivis weekly run"
 ```
 
-In CI, run `aivis doctor`, then `aivis run`; commit and push `.aivis/data/` only after a successful run. Exit `1` denotes an operational failure. Threshold exit `2`, trend/diff, HTML, raw pruning, and Playwright collection are later milestones from `SPEC.md`.
+In CI, run `aivis doctor`, then `aivis run`; commit and push `.aivis/data/` only after a successful run. Exit `1` denotes an operational failure, including partial collection or failed extraction. Threshold exit `2`, trend/diff, HTML, raw pruning, and Playwright collection are later milestones from `SPEC.md`.
+
+### Incomplete measurements and recovery
+
+Missing or invalid judge answers remain unmeasured; they never become “not mentioned”
+or “neutral.” Successful observations are saved even when other judgments fail.
+The error envelope includes a run ID and recovery commands. Retry judgment with:
+
+```bash
+aivis extract --run RUN_ID --estimate
+aivis extract --run RUN_ID
+```
+
+Retries judge only missing observations and preserve finalized samples and successful
+observations. Reports expose missing-observation and extraction-failure counts.
+Metric values are `null` (a dash in human tables) for slices with incomplete judgment;
+fully judged engine or cluster slices remain usable. Mention and recommendation `n`
+still counts successful collection samples; conditional denominators remain unknown
+(`n=0`) until judgment is complete. Prompt-level mention counts describe judged
+samples only and include `judged_samples`.
+
+Run status describes collection. A run can have `status: complete` and
+`extraction_status: failed`; the command exits `1` in that case. An intentional
+`--no-extract` run reports `extraction_status: skipped` and exits `0` if collection
+is complete. Failed collection samples are preserved; collecting again creates a
+new run rather than overwriting them.
+
+New runs snapshot the selected prompts and their clusters. Older runs remain readable,
+but reports disclose that their prompt metadata comes from the current library.
+Each new extraction version records its configuration and method fingerprint. Changing
+the judge, tracked brands, aliases, or extraction implementation requires a new
+`--judge-version`. Legacy observations without this metadata also require a fresh version
+for re-extraction. For example, if version 1 exists, estimate and then extract with
+`aivis extract --run RUN_ID --judge-version 2`. Earlier versions coexist unchanged;
+reports use the latest version, including its saved brand and judge configuration.
 
 See [SPEC.md](SPEC.md) for the complete schemas, metric definitions, and milestones.
 

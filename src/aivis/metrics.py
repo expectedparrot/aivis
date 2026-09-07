@@ -25,13 +25,15 @@ def _ok_ids(samples: Iterable[Sample]) -> set[str]:
 def _brand_rows(
     observations: Iterable[SampleObservations], brand: str, eligible: set[str]
 ) -> list[BrandObservation]:
-    return [
-        row
-        for item in observations
-        if item.sample_id in eligible
-        for row in item.brands
-        if row.brand.casefold() == brand.casefold()
-    ]
+    by_id: dict[str, list[BrandObservation]] = defaultdict(list)
+    for item in observations:
+        if item.sample_id in eligible:
+            by_id[item.sample_id].extend(
+                row for row in item.brands if row.brand.casefold() == brand.casefold()
+            )
+    if set(by_id) != eligible or any(len(rows) != 1 for rows in by_id.values()):
+        return []
+    return [rows[0] for rows in by_id.values()]
 
 
 def mention_rate(
@@ -41,8 +43,8 @@ def mention_rate(
     rows = _brand_rows(observations, brand, eligible)
     return (
         Metric(round(100 * sum(row.mentioned for row in rows) / len(eligible), 1), len(eligible))
-        if eligible
-        else Metric(None, 0)
+        if eligible and len(rows) == len(eligible)
+        else Metric(None, len(eligible))
     )
 
 
@@ -56,8 +58,8 @@ def recommendation_rate(
             round(100 * sum(row.framing == "recommended" for row in rows) / len(eligible), 1),
             len(eligible),
         )
-        if eligible
-        else Metric(None, 0)
+        if eligible and len(rows) == len(eligible)
+        else Metric(None, len(eligible))
     )
 
 
@@ -79,7 +81,19 @@ def share_of_voice(
     samples: Iterable[Sample], observations: Iterable[SampleObservations], brand: str
 ) -> Metric:
     eligible = _ok_ids(samples)
-    rows = [row for item in observations if item.sample_id in eligible for row in item.brands]
+    observations = [item for item in observations if item.sample_id in eligible]
+    if (
+        not eligible
+        or len(observations) != len(eligible)
+        or {item.sample_id for item in observations} != eligible
+        or len(_brand_rows(observations, brand, eligible)) != len(eligible)
+        or len(
+            {tuple(sorted(row.brand.casefold() for row in item.brands)) for item in observations}
+        )
+        != 1
+    ):
+        return Metric(None, 0)
+    rows = [row for item in observations for row in item.brands]
     total = sum(row.mentioned for row in rows)
     own = sum(row.mentioned and row.brand.casefold() == brand.casefold() for row in rows)
     return Metric(round(100 * own / total, 1), total) if total else Metric(None, 0)
@@ -127,6 +141,9 @@ def citation_influence(
     samples: Iterable[Sample], observations: Iterable[SampleObservations], focal_brand: str
 ) -> dict[str, tuple[int, int]]:
     samples = [item for item in samples if item.status == "ok"]
+    observations = list(observations)
+    if len(_brand_rows(observations, focal_brand, _ok_ids(samples))) != len(samples):
+        return {}
     mentioned = {
         item.sample_id
         for item in observations

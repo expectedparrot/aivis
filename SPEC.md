@@ -617,7 +617,7 @@ Opens a headed Chromium; user resolves consent/login manually; on window close, 
 
 ## 10. Metrics (definitions — implement in `metrics.py` as pure functions over loaded records)
 
-All metrics accept a slice filter (run(s), cluster(s), engine(s), brand). Denominators exclude samples with `status != 'ok'` unless stated. Percentages reported to 1 decimal.
+All metrics accept a slice filter (run(s), cluster(s), engine(s), brand). Denominators exclude samples with `status != 'ok'` unless stated. Percentages reported to 1 decimal. Metrics are withheld (`null`) when eligible samples lack the required judgment; unknown outcomes never count as brand absence. Mention/recommendation `n` retains the successful collection count; conditional denominators are unknown (`n=0`) until judgment is complete. Fully judged slices remain reportable.
 
 **10.1 Mention rate(brand)** = mentioned samples ÷ ok samples.
 
@@ -638,6 +638,10 @@ All metrics accept a slice filter (run(s), cluster(s), engine(s), brand). Denomi
 ---
 
 ## 11. Error handling, retries, logging
+
+- Missing or malformed judge answers are extraction failures, including missing framing. Save valid observations, record failures in `observations/vN/extraction.json`, and leave failed samples eligible for retry. Version metadata freezes the extraction configuration and method fingerprint; method changes and legacy unverified observations require a new version.
+- New run manifests include a snapshot of selected prompts. Legacy runs without that snapshot remain readable with an explicit historical-metadata qualification.
+- Exit `1` on incomplete collection or extraction failure, preserving the run and supplying recovery commands. Collection status and extraction status are separate: complete collection with failed extraction still exits `1`; complete `--no-extract` collection exits `0`.
 
 - Transient API errors: retry with exponential backoff (tenacity), max `collection.retries`, then write a `status='error'` sample file.
 - A run is `complete` only if every planned sample has status `ok` or `not_present`; else `partial`. `failed` only when no sample files were written.

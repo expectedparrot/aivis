@@ -1,9 +1,10 @@
 from aivis.config import default_config
 from aivis.extract import assemble_observations
 from aivis.models import Sample
+import pytest
 
 
-def test_null_framing_falls_back_to_neutral():
+def test_null_framing_is_not_a_neutral_observation():
     config = default_config("Upwork", ["Fiverr"])
     sample = Sample(
         sample_id="sample",
@@ -16,10 +17,10 @@ def test_null_framing_falls_back_to_neutral():
         status="ok",
         response_text="Upwork is listed.",
     )
-    result = assemble_observations(
-        sample,
-        config,
-        {"mentioned": ["Upwork"], "mention_order": ["Upwork"], "cited_domains": []},
-        {"Upwork": None},
-    )
-    assert result.brands[0].framing == "neutral"
+    with pytest.raises(ValueError, match="framing"):
+        assemble_observations(
+            sample,
+            config,
+            {"mentioned": ["Upwork"], "mention_order": ["Upwork"], "cited_domains": []},
+            {"Upwork": None},
+        )

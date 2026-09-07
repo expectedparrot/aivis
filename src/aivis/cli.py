@@ -12,7 +12,6 @@ from edsl import Coop
 from rich.console import Console
 
 from . import __version__
-from .collect.edsl_collector import EDSLCollector
 from .config import (
     Brand,
     configure_collection,
@@ -24,7 +23,7 @@ from .config import (
 )
 from .environment import load_local_env
 from .export import export_csv, export_json
-from .extract import extract_run
+from .extract import ExtractionError, extract_run
 from .discovery import discovery, normalize_engine, validate_cluster
 from .inspection import VIEWS, check_output_size, inspect_context, metrics_csv
 from .models import RunPlan
@@ -33,6 +32,7 @@ from .report import render_snapshot, snapshot_data
 from .report_context import build_report_context, write_report_context
 from .store import Store, StoreError
 from .util import find_project
+from .workflow import collect_run
 
 app = typer.Typer(no_args_is_help=True, help="Measure brand visibility in AI-generated answers.")
 prompts_app = typer.Typer(no_args_is_help=True)
@@ -345,32 +345,36 @@ def run_cmd(
                 "plan": plan.model_dump(),
                 "remote_inference": config.collection.remote,
                 "collection_calls": calls,
-                "judge_first_pass_calls": calls,
-                "judge_framing_calls": f"0–{calls * len(config.tracked_brands)}",
+                "judge_first_pass_calls": 0 if no_extract else 3 * calls,
+                "judge_framing_calls": f"0–{0 if no_extract else calls * len(config.tracked_brands)}",
             },
         )
         return
     if not prompts or not enabled:
         fail("aivis run", "empty_plan", "No active prompts or enabled API engines")
     with store.locked():
-        manifest = store.start_run(plan, config, notes)
-        try:
-            EDSLCollector(config).collect(
-                prompts, enabled, config.sampling.runs_per_prompt, manifest.run_id, store, stderr
-            )
-            if not no_extract:
-                extract_run(store, manifest.run_id, config)
-        except KeyboardInterrupt:
-            store.finalize_run(manifest.run_id, "partial")
-            raise
-        except Exception as exc:
-            store.finalize_run(manifest.run_id)
-            fail("aivis run", "collection_failed", str(exc))
-        result = store.finalize_run(manifest.run_id)
+        outcome = collect_run(
+            store, config, plan, prompts, enabled, stderr, no_extract=no_extract, notes=notes
+        )
+    data = {
+        "run": outcome.run.model_dump(mode="json"),
+        "extraction_status": outcome.extraction_status,
+    }
+    next_steps = [f"aivis report --run {outcome.run.run_id}"]
+    if outcome.extraction_status == "failed":
+        next_steps.append(f"aivis extract --run {outcome.run.run_id}")
+    if outcome.error_code:
+        fail(
+            "aivis run",
+            outcome.error_code,
+            outcome.message or "Run failed",
+            data=data,
+            next_steps=next_steps,
+        )
     emit(
         "aivis run",
-        {"run": result.model_dump(mode="json")},
-        next_steps=[f"aivis report --run {manifest.run_id}"],
+        data,
+        next_steps=next_steps,
     )
 
 
@@ -378,7 +382,7 @@ def run_cmd(
 def extract(
     run: str = typer.Option("last", "--run"),
     estimate: bool = typer.Option(False, "--estimate"),
-    judge_version: int | None = typer.Option(None, "--judge-version"),
+    judge_version: int | None = typer.Option(None, "--judge-version", min=1),
 ) -> None:
     project = project_path()
     store = Store(project)
@@ -395,13 +399,22 @@ def extract(
             {
                 "judge_version": version,
                 "missing_samples": missing,
-                "first_pass_calls": sum(missing.values()),
+                "first_pass_calls": 3 * sum(missing.values()),
                 "framing_calls": f"0–{sum(missing.values()) * len(config.tracked_brands)}",
             },
         )
         return
-    with store.locked():
-        total = sum(extract_run(store, item.run_id, config, version) for item in selected)
+    try:
+        with store.locked():
+            total = sum(extract_run(store, item.run_id, config, version) for item in selected)
+    except (ExtractionError, StoreError) as exc:
+        fail(
+            "aivis extract",
+            "extraction_failed",
+            str(exc),
+            data={"judge_version": version, "run_ids": [item.run_id for item in selected]},
+            next_steps=["aivis extract --help", f"aivis extract --run {run} --estimate"],
+        )
     emit("aivis extract", {"judge_version": version, "samples_extracted": total})
 
 
@@ -559,6 +572,15 @@ def guide() -> None:
                 "ID": "Exact run",
             },
             "report_views": VIEWS,
+            "measurement_policy": {
+                "incomplete_judgment": "Affected metric values are null; retry aivis extract.",
+                "extraction_retry": "Only missing observations are judged; successful files are preserved.",
+                "method_changes": "Use a new --judge-version when changing judge or tracked brands.",
+                "exit_codes": {
+                    "0": "Requested work completed",
+                    "1": "Operational failure or partial collection",
+                },
+            },
             "workflow": [
                 "aivis capabilities",
                 "aivis init --brand NAME --competitors A,B",

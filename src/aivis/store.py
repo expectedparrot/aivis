@@ -11,7 +11,16 @@ from filelock import FileLock, Timeout
 from pydantic import BaseModel, ValidationError
 
 from .config import Config
-from .models import Counts, Prompt, PromptDocument, RunManifest, RunPlan, Sample, SampleObservations
+from .models import (
+    Counts,
+    ExtractionManifest,
+    Prompt,
+    PromptDocument,
+    RunManifest,
+    RunPlan,
+    Sample,
+    SampleObservations,
+)
 from .util import config_hash, new_run_id, prompt_id, sample_id, utc_now
 
 T = TypeVar("T", bound=BaseModel)
@@ -77,7 +86,13 @@ class Store:
         prompts = _load(path, PromptDocument).prompts
         return prompts if include_retired else [item for item in prompts if item.active]
 
-    def start_run(self, plan: RunPlan, config: Config, notes: str | None = None) -> RunManifest:
+    def start_run(
+        self,
+        plan: RunPlan,
+        config: Config,
+        notes: str | None = None,
+        prompts: list[Prompt] | None = None,
+    ) -> RunManifest:
         run_id = new_run_id()
         snapshot = config.model_dump(mode="json")
         manifest = RunManifest(
@@ -88,6 +103,9 @@ class Store:
             config_snapshot=snapshot,
             plan=plan,
             notes=notes,
+            prompt_snapshot=sorted(
+                self.load_prompts() if prompts is None else prompts, key=lambda p: p.prompt_id
+            ),
         )
         write_json(self.runs / run_id / "run.json", manifest)
         return manifest
@@ -116,6 +134,16 @@ class Store:
             / f"{obs.sample_id}.json"
         )
         write_json(path, obs)
+
+    def load_extraction(self, run_id: str, version: int) -> ExtractionManifest | None:
+        path = self.runs / run_id / "observations" / f"v{version}" / "extraction.json"
+        return _load(path, ExtractionManifest) if path.exists() else None
+
+    def write_extraction(self, run_id: str, manifest: ExtractionManifest) -> None:
+        write_json(
+            self.runs / run_id / "observations" / f"v{manifest.judge_version}" / "extraction.json",
+            manifest,
+        )
 
     def finalize_run(
         self, run_id: str, status: str | None = None, counts: Counts | None = None
@@ -222,6 +250,17 @@ class Store:
             except StoreError as exc:
                 errors.append(str(exc))
             ids = {item.sample_id for item in samples}
+            for path in sorted(
+                (self.runs / run.run_id / "observations").glob("v*/extraction.json")
+            ):
+                try:
+                    extraction = _load(path, ExtractionManifest)
+                    if path.parent.name != f"v{extraction.judge_version}":
+                        errors.append(f"extraction version mismatch: {path}")
+                    if set(extraction.failures) - ids:
+                        errors.append(f"extraction failure references missing sample: {path}")
+                except StoreError as exc:
+                    errors.append(str(exc))
             for item in samples:
                 expected = sample_id(item.run_id, item.prompt_id, item.engine, item.sample_index)
                 if item.sample_id != expected:

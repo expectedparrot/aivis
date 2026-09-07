@@ -52,6 +52,23 @@ class RunManifest(Record):
     plan: RunPlan
     counts: Counts = Field(default_factory=Counts)
     notes: str | None = None
+    prompt_snapshot: list[Prompt] | None = None
+
+
+class ExtractionManifest(Record):
+    judge_version: int = Field(ge=1)
+    judge_model: str
+    config_snapshot: dict
+    method_hash: str
+    implementation: str = "strict-v1"
+    failures: dict[str, str] = Field(default_factory=dict)
+
+
+class RunOutcome(BaseModel):
+    run: RunManifest
+    extraction_status: Literal["complete", "failed", "skipped"]
+    error_code: str | None = None
+    message: str | None = None
 
 
 class Citation(BaseModel):

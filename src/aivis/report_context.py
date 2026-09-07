@@ -66,13 +66,24 @@ def build_report_context(
     config = Config.model_validate(run.config_snapshot)
     samples = list(store.iter_samples(run_id))
     observations = store.load_observations(run_id)
-    prompts = {item.prompt_id: item for item in store.load_prompts(include_retired=True)}
+    version = store.latest_judge_version(run_id)
+    extraction = store.load_extraction(run_id, version) if version is not None else None
+    if extraction:
+        config = Config.model_validate(extraction.config_snapshot)
+    prompt_source = run.prompt_snapshot
+    if prompt_source is None:
+        prompt_source = store.load_prompts(include_retired=True)
+    prompts = {item.prompt_id: item for item in prompt_source}
     obs_by_sample = {item.sample_id: item for item in observations}
     successful = [item for item in samples if item.status == "ok"]
     planned = run.plan.prompts * len(run.plan.engines) * run.plan.samples_per_prompt
     coverage = 100 * len(successful) / planned if planned else None
 
     reasons = []
+    if run.prompt_snapshot is None:
+        reasons.append(
+            "Legacy run has no prompt snapshot; prompt metadata uses the current library."
+        )
     if run.status != "complete":
         reasons.append(f"Run status is {run.status}.")
     if len(successful) != planned:
@@ -81,11 +92,12 @@ def build_report_context(
         reasons.append(
             f"Observations exist for {len(observations)} of {len(successful)} successful samples."
         )
+        reasons.append("Metrics for slices with incomplete judgment are withheld.")
     reportability = (
         "invalid"
         if not successful or not observations
         else "reportable"
-        if run.status == "complete" and len(observations) == len(successful)
+        if not reasons
         else "directional"
     )
 
@@ -147,6 +159,7 @@ def build_report_context(
                 "planned_samples": run.plan.samples_per_prompt,
                 "successful_samples": sum(item.status == "ok" for item in rows),
                 "error_samples": sum(item.status == "error" for item in rows),
+                "judged_samples": len(focal_rows),
                 "focal_brand_mentions": sum(item.mentioned for item in focal_rows),
                 "focal_brand_recommendations": sum(
                     item.framing == "recommended" for item in focal_rows
@@ -204,19 +217,31 @@ def build_report_context(
             "restriction": "Do not generalize partial-run metrics to the full plan or consumer AI products.",
         },
         "methodology": {
-            "metric_denominator_rule": "Metrics exclude samples whose status is not ok.",
+            "metric_denominator_rule": (
+                "Metrics exclude samples whose status is not ok. Values are null for slices "
+                "with incomplete judgment; mention/recommendation n still counts successful "
+                "samples. Conditional denominators are unknown (n=0) until judgment is complete."
+            ),
             "share_of_voice": "Brand mentioned-sample count divided by all tracked-brand mentioned-sample counts.",
             "recommendation_rate": "Recommended samples divided by all successful samples.",
             "small_sample_threshold": 20,
             "judge_version": store.latest_judge_version(run_id),
             "judge_model": config.judge.model,
             "observed_judge_models": sorted({item.judge_model for item in observations}),
+            "extraction": extraction.model_dump(mode="json", exclude={"failures"})
+            if extraction
+            else None,
+            "prompt_metadata_source": "run_snapshot"
+            if run.prompt_snapshot is not None
+            else "current_library",
             "api_product_caveat": "API models are proxy trend lines, not replicas of consumer products with browsing, memory, and personalization.",
         },
         "coverage": {
             "planned_samples": planned,
             "successful_samples": len(successful),
             "observation_files": len(observations),
+            "missing_observations": sum(s.sample_id not in obs_by_sample for s in successful),
+            "extraction_failures": len(extraction.failures) if extraction else 0,
             "by_engine": engine_coverage,
             "failure_reasons": [
                 {"reason": reason, "count": count}
