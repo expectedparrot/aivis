@@ -669,6 +669,24 @@ class _nullcontext:
         return False
 
 
+@app.command("next")
+def next_command() -> None:
+    """Suggest a step from the local project, prompts and runs."""
+    try:
+        project = find_project(state.project)
+    except FileNotFoundError:
+        command = "aivis init --help"
+    else:
+        store = Store(project)
+        if not store.load_prompts():
+            command = "aivis prompts add --help"
+        elif not store.list_runs():
+            command = "aivis run --dry-run"
+        else:
+            command = "aivis report --run last"
+    emit("aivis next", {"next_command": command}, next_steps=[command])
+
+
 @app.command()
 def guide() -> None:
     emit(
