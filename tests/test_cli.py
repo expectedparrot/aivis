@@ -107,3 +107,15 @@ def test_report_accepts_last_alias(tmp_path, monkeypatch):
         runner.invoke(app, ["--project", str(project), "report", "--run", "last"])
     )
     assert result["data"]["selected"] == run.run_id
+
+
+def test_next_tracks_prompts_without_sampling(tmp_path):
+    args = ["--project", str(tmp_path)]
+    def recommendation():
+        return payload(runner.invoke(app, [*args, "next"]))["data"]["next_command"]
+
+    assert recommendation() == "aivis init --help"
+    payload(runner.invoke(app, [*args, "init", "--brand", "Acme", "--no-generate"]))
+    assert recommendation() == "aivis prompts add --help"
+    payload(runner.invoke(app, [*args, "prompts", "add", "Which brand?", "--cluster", "category"]))
+    assert recommendation() == "aivis run --dry-run"

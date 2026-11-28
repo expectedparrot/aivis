@@ -6,7 +6,7 @@ It can create and maintain a brand-measurement project, collect repeated API sam
 
 ![A panel of AI agents answering a recommendation prompt around the EDSL parrot](assets/aivis-overview.png)
 
-Planning a study with Aivis? Read the [workflow guide](GUIDE.md) before drafting the plan. It is available before installation.
+Run `aivis guide` for the workflow and `aivis next` in the project directory for the next step.
 
 ## Copy and paste into a coding agent
 
